@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Farmfura Admin Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    html, body { background-color: #f3f4f6; padding-bottom: 80px; }
+    body { font-family: 'Inter', sans-serif; }
+    .page { display: none; }
+    .page.active { display: block; }
+    .nav-link { transition: all 0.2s ease; color: #4b5563; cursor: pointer; }
+    .nav-link:hover { color: #16a34a; }
+    .nav-link.active { color: #16a34a; font-weight: 600; }
+    .data-table { width: 100%; border-collapse: collapse; }
+    .data-table th, .data-table td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid #e5e7eb; vertical-align: middle; }
+    .data-table th { background-color: #f9fafb; font-weight: 600; color: #4b5563; }
+    .data-table tr:hover { background-color: #f9fafb; }
+    .kpi-card { background-color: white; padding: 1.5rem; border-radius: 0.75rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .kpi-card .value { font-size: 2.25rem; font-weight: 700; color: #1f2937; }
+    .kpi-card .label { color: #6b7280; font-weight: 500; margin-top: 0.25rem; }
+    .modal-backdrop { position: fixed; inset: 0; background-color: rgba(0, 0, 0, 0.6); display: none; align-items: center; justify-content: center; z-index: 120; opacity: 0; transition: opacity 0.3s ease; }
+    .modal-backdrop.visible { display: flex; opacity: 1; }
+    .modal-content { background: white; padding: 1.5rem; border-radius: 0.5rem; width: 90%; max-width: 500px; }
+  </style>
+</head>
+<body class="bg-gray-100">
+  <div id="admin-login-wrapper" class="min-h-screen flex items-center justify-center p-4">
+    <div class="max-w-md w-full">
+      <div id="admin-password-step" class="bg-white p-8 rounded-lg shadow-md">
+        <h2 class="text-2xl font-bold text-center text-gray-800 mb-6">Admin Panel Login</h2>
+        <form id="admin-login-form" class="space-y-4">
+          <input type="email" id="admin-email" placeholder="Email" class="w-full p-3 border rounded-md focus:ring-2 focus:ring-green-500 outline-none" required />
+          <div class="relative">
+            <input type="password" id="admin-password" placeholder="Password" class="w-full p-3 border rounded-md focus:ring-2 focus:ring-green-500 outline-none pr-10" required />
+            <button type="button" id="toggle-password-visibility" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-500 hover:text-gray-700">
+              <svg id="eye-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg id="eye-off-icon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+            </button>
+          </div>
+          <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700 transition-colors">Continue</button>
+        </form>
+      </div>
+      <div id="admin-otp-step" class="bg-white p-8 rounded-lg shadow-md hidden">
+        <h2 class="text-2xl font-bold text-center text-gray-800 mb-2">Two-Step Verification</h2>
+        <p class="text-center text-sm text-gray-600 mb-6">An OTP has been sent to your registered mobile number.</p>
+        <form id="admin-otp-form" class="space-y-4">
+          <input type="text" id="admin-otp" placeholder="Enter 6-digit OTP" class="w-full p-3 border rounded-md text-center tracking-widest focus:ring-2 focus:ring-green-500 outline-none" maxlength="6" required />
+          <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700 transition-colors">Verify & Login</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="admin-panel" class="hidden">
+    <header class="bg-white shadow-sm sticky top-0 z-10 border-b border-gray-200">
+      <div class="container mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex justify-between items-center py-4">
+          <h1 class="text-xl font-bold text-green-700 italic cursor-pointer" onclick="navigateTo('dashboard-page')">🌱 Farmfura Admin</h1>
+          <button id="admin-logout-btn" class="text-sm font-semibold text-red-600 hover:text-red-800">Logout</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div id="dashboard-page" class="page active">
+        <h2 class="text-2xl font-bold text-gray-800 mb-6">Business Dashboard</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="kpi-card">
+            <div class="value text-green-600" id="kpi-pending-orders">0</div>
+            <div class="label font-semibold">Pending Buyer Orders</div>
+          </div>
+          <div class="kpi-card">
+            <div class="value text-blue-600" id="kpi-total-products">0</div>
+            <div class="label font-semibold">Configured Store Products</div>
+          </div>
+        </div>
+
+        <div class="mt-8 bg-white p-6 rounded-lg shadow-md">
+          <h3 class="text-lg font-bold text-gray-800 mb-4">Quick Management Controls</h3>
+          <div class="flex flex-wrap gap-4">
+            <button onclick="navigateTo('orders-page')" class="bg-green-100 hover:bg-green-200 text-green-800 font-bold py-2.5 px-5 rounded-lg text-sm">View Customer Orders →</button>
+            <button onclick="navigateTo('price-update-page')" class="bg-blue-100 hover:bg-blue-200 text-blue-800 font-bold py-2.5 px-5 rounded-lg text-sm">Manage Daily Buyer Prices →</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="orders-page" class="page">
+        <div class="flex justify-between items-center mb-6">
+          <div>
+            <h2 class="text-2xl font-bold text-gray-800">B2C Customer Orders</h2>
+            <p class="text-sm text-gray-500">Approve and dispatch orders from the buyer app.</p>
+          </div>
+          <button id="clear-orders-btn" class="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-4 rounded transition">Clear Dispatched History</button>
+        </div>
+        <div class="bg-white rounded-lg shadow-md overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Order ID</th>
+                  <th>Customer Address</th>
+                  <th>Total Payment</th>
+                  <th>Items Ordered</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="b2c-orders-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="price-update-page" class="page">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+          <div>
+            <h2 class="text-2xl font-bold text-gray-800">Daily Buyer Price Updates</h2>
+            <p class="text-sm text-gray-600 mt-1">Configure customer-facing catalog prices used by the buyer storefront.</p>
+          </div>
+          <div class="relative w-full sm:w-64">
+            <input type="text" id="price-search" placeholder="Filter vegetables..." class="w-full p-2 pl-8 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" />
+            <svg class="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-lg shadow-md p-6 overflow-x-auto">
+          <table class="data-table w-full">
+            <thead>
+              <tr>
+                <th>Product Name</th>
+                <th>Unit Type</th>
+                <th>Buyer Price (₹)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="products-price-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <div id="admin-bottom-nav" class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50">
+      <div class="flex justify-around items-center h-16 max-w-md mx-auto">
+        <a href="#dashboard-page" class="nav-link flex flex-col items-center justify-center w-1/3 pt-1 active">Home</a>
+        <a href="#orders-page" class="nav-link flex flex-col items-center justify-center w-1/3 pt-1">Orders</a>
+        <a href="#price-update-page" class="nav-link flex flex-col items-center justify-center w-1/3 pt-1">Price</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="admin-modal" class="modal-backdrop">
+    <div id="admin-modal-content" class="modal-content"></div>
+  </div>
+  <div id="toast-message" class="fixed bottom-20 left-1/2 -translate-x-1/2 p-4 rounded-lg shadow-xl text-white bg-green-600 opacity-0 transition-opacity duration-300 z-50 pointer-events-none"></div>
+
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>
