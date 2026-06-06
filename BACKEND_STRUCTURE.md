@@ -11,7 +11,7 @@ backend/src/
 ├── config/                  # Configuration & Database
 │   └── db.js               # Database operations (CRUD)
 ├── constants/              # Static data & configuration
-│   └── products.js         # Product master data & constants (52 vegetables, delivery fee, demo OTP)
+│   └── products.js         # Product master data and categories
 ├── middleware/             # Express middleware
 │   └── auth.js             # JWT authentication & token signing
 ├── routes/                 # API endpoint handlers
@@ -78,7 +78,6 @@ All routes are registered in one place for easy overview:
 - **Orders** (`buyer/orders.js`):
   - `GET /` - User's orders
   - `POST /` - Create order
-  - `GET /carriers` - Available delivery carriers
   
 - **Addresses** (`buyer/addresses.js`):
   - `GET /` - User's addresses

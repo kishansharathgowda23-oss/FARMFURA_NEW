@@ -32,7 +32,11 @@ export const api = {
   addAddress: (body) => request('/addresses', { method: 'POST', body: JSON.stringify(body) }),
   getOrders: () => request('/orders'),
   placeOrder: (body) => request('/orders', { method: 'POST', body: JSON.stringify(body) }),
-  getCarriers: () => request('/orders/carriers'),
+  updateOrder: (id, body) => request(`/orders/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  }),
+  getDeliveryCharge: () => request('/admin/delivery-charge'),
 };
 
 export function saveSession(token, user) {

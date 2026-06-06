@@ -38,24 +38,18 @@ http://localhost:3001/admin
 ```
 
 Admin login:
-- Email: `farmfura2025@gmail.com`
-- Password: `AKHPRsV@2925`
+- Enter the registered 10-digit admin mobile number
+- Verify with the generated 6-digit OTP
+- Until an SMS provider is configured, the OTP appears in the backend console
 
 Open the admin panel to manage buyer-facing product prices and dispatch customer orders.
-
-## Demo login
-
-- Enter any **10-digit** mobile number (e.g. `9876543210`)
-- OTP is always **`1234`** (demo mode)
 
 ## Admin pricing
 
 Products are **not visible** to buyers until the admin sets a price for them.
 
 1. Open admin panel at `http://localhost:3001/admin`
-2. Log in with:
-   - Email: `farmfura2025@gmail.com`
-   - Password: `AKHPRsV@2925`
+2. Log in using the registered admin mobile number and 6-digit OTP
 3. Go to **"Price"** tab
 4. Search for vegetables and set daily buyer prices
 5. Products will immediately appear in the buyer app with the set prices
@@ -64,7 +58,7 @@ Products are **not visible** to buyers until the admin sets a price for them.
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | `/api/auth/send-otp` | No | Send demo OTP |
+| POST | `/api/auth/send-otp` | No | Generate an OTP |
 | POST | `/api/auth/verify-otp` | No | Login, returns JWT |
 | GET | `/api/products` | No | List products (`?category=&search=`) |
 | GET | `/api/products/categories` | No | Category filters |
@@ -79,11 +73,12 @@ Data is persisted in `backend/data/db.json`.
 - Product catalog with categories and search (including voice search in supported browsers)
 - Cart with kg/bundle/piece quantity rules
 - Checkout: addresses, GPS pin, delivery slots, COD/UPI/card
-- Order placement and simulated carrier tracking
+- Order placement routed directly to the admin
 - Profile and order history
 
 ## Production notes
 
 - Set `JWT_SECRET` environment variable on the backend
-- Replace demo OTP with SMS provider (Twilio, MSG91, etc.)
+- Set `ADMIN_PHONE_HASH` and `ADMIN_PHONE_PEPPER` in production
+- Connect generated buyer and admin OTPs to an SMS provider in the authentication routes
 - Use PostgreSQL or MongoDB instead of `db.json` for scale

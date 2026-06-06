@@ -1,33 +1,51 @@
-const ADMIN_CREDENTIALS = {
-  email: 'farmfura2025@gmail.com',
-  password: 'AKHPRsV@2925',
+let pendingAdminPhone = '';
+
+const getAdminToken = () => sessionStorage.getItem('farmfura_admin_token');
+const authenticatedHeaders = (headers = {}) => {
+  const token = getAdminToken();
+  return {
+    ...headers,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
 };
-let adminOtp = '';
+
+const parseResponse = async (res) => {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      sessionStorage.removeItem('farmfura_admin_token');
+    }
+    throw new Error(data.error || 'Server error');
+  }
+  return data;
+};
 
 const api = {
   get: async (path) => {
-    const res = await fetch(`/api/admin${path}`);
-    if (!res.ok) throw new Error((await res.json()).error || 'Server error');
-    return res.json();
+    const res = await fetch(`/api/admin${path}`, { headers: authenticatedHeaders() });
+    return parseResponse(res);
   },
   put: async (path, body) => {
     const res = await fetch(`/api/admin${path}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authenticatedHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error((await res.json()).error || 'Server error');
-    return res.json();
+    return parseResponse(res);
   },
   patch: async (path) => {
-    const res = await fetch(`/api/admin${path}`, { method: 'PATCH' });
-    if (!res.ok) throw new Error((await res.json()).error || 'Server error');
-    return res.json();
+    const res = await fetch(`/api/admin${path}`, {
+      method: 'PATCH',
+      headers: authenticatedHeaders(),
+    });
+    return parseResponse(res);
   },
   delete: async (path) => {
-    const res = await fetch(`/api/admin${path}`, { method: 'DELETE' });
-    if (!res.ok) throw new Error((await res.json()).error || 'Server error');
-    return res.json();
+    const res = await fetch(`/api/admin${path}`, {
+      method: 'DELETE',
+      headers: authenticatedHeaders(),
+    });
+    return parseResponse(res);
   },
 };
 
@@ -63,6 +81,7 @@ const navigateTo = async (pageId) => {
   if (pageId === 'dashboard-page') renderDashboardPage();
   if (pageId === 'orders-page') renderOrdersPage();
   if (pageId === 'price-update-page') renderPriceUpdatePage();
+  if (pageId === 'delivery-charge-page') renderDeliveryChargePage();
 };
 
 window.renderDashboardPage = async () => {
@@ -191,53 +210,82 @@ window.renderPriceUpdatePage = async () => {
 const initAdminLogin = () => {
   const loginForm = getElement('admin-login-form');
   const otpForm = getElement('admin-otp-form');
-  const passwordStep = getElement('admin-password-step');
+  const phoneStep = getElement('admin-phone-step');
   const otpStep = getElement('admin-otp-step');
-  const passwordInput = getElement('admin-password');
-  const emailInput = getElement('admin-email');
+  const phoneInput = getElement('admin-phone');
   const otpInput = getElement('admin-otp');
 
-  getElement('toggle-password-visibility').addEventListener('click', () => {
-    const isPwd = passwordInput.type === 'password';
-    passwordInput.type = isPwd ? 'text' : 'password';
-    getElement('eye-icon').classList.toggle('hidden', !isPwd);
-    getElement('eye-off-icon').classList.toggle('hidden', isPwd);
+  phoneInput.addEventListener('input', () => {
+    phoneInput.value = phoneInput.value.replace(/\D/g, '').slice(0, 10);
+  });
+  otpInput.addEventListener('input', () => {
+    otpInput.value = otpInput.value.replace(/\D/g, '').slice(0, 6);
   });
 
-  loginForm.addEventListener('submit', (event) => {
+  loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const email = emailInput.value.trim();
-    const password = passwordInput.value.trim();
-    if (email === ADMIN_CREDENTIALS.email && password === ADMIN_CREDENTIALS.password) {
-      adminOtp = String(Math.floor(100000 + Math.random() * 900000));
-      showModal(`
-        <h3 class="text-lg font-bold mb-2 text-green-700">Verification Code</h3>
-        <p class="text-gray-700 text-sm mb-3">Use this one-time code to complete admin login.</p>
-        <div class="bg-gray-100 p-4 rounded text-center border">
-          <strong class="text-green-600 text-2xl tracking-widest">${adminOtp}</strong>
-        </div>
-        <button onclick="closeAdminModal()" class="mt-4 w-full bg-green-600 text-white font-bold py-2 rounded-md hover:bg-green-700">Close</button>
-      `);
-      passwordStep.classList.add('hidden');
+    const phone = phoneInput.value.trim();
+    if (!/^\d{10}$/.test(phone)) {
+      showToast('Enter a valid 10-digit admin number.', true);
+      return;
+    }
+    try {
+      const res = await fetch('/api/admin/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      const data = await parseResponse(res);
+      pendingAdminPhone = phone;
+      phoneStep.classList.add('hidden');
       otpStep.classList.remove('hidden');
       otpInput.value = '';
       otpInput.focus();
-    } else {
-      showToast('Invalid admin email or password.', true);
+      showToast(data.message);
+    } catch (error) {
+      showToast(error.message, true);
     }
   });
 
-  otpForm.addEventListener('submit', (event) => {
+  otpForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (otpInput.value.trim() === adminOtp) {
+    try {
+      const res = await fetch('/api/admin/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: pendingAdminPhone, otp: otpInput.value.trim() }),
+      });
+      const data = await parseResponse(res);
+      sessionStorage.setItem('farmfura_admin_token', data.token);
       getElement('admin-login-wrapper').style.display = 'none';
       getElement('admin-panel').style.display = 'block';
       renderDashboardPage();
       startPeriodicRefresh();
-    } else {
-      showToast('Incorrect OTP.', true);
+    } catch (error) {
+      showToast(error.message, true);
     }
   });
+
+  getElement('admin-change-number').addEventListener('click', () => {
+    pendingAdminPhone = '';
+    otpInput.value = '';
+    otpStep.classList.add('hidden');
+    phoneStep.classList.remove('hidden');
+    phoneInput.focus();
+  });
+
+  if (getAdminToken()) {
+    api.get('/summary').then(() => {
+      getElement('admin-login-wrapper').style.display = 'none';
+      getElement('admin-panel').style.display = 'block';
+      renderDashboardPage();
+      startPeriodicRefresh();
+    }).catch(() => {
+      sessionStorage.removeItem('farmfura_admin_token');
+      getElement('admin-login-wrapper').style.display = 'flex';
+      getElement('admin-panel').style.display = 'none';
+    });
+  }
 };
 
 const startPeriodicRefresh = () => {
@@ -292,7 +340,34 @@ window.renderVegetablesPage = async () => {
   }
 };
 
+window.renderDeliveryChargePage = async () => {
+  try {
+    const data = await api.get('/delivery-charge');
+    getElement('delivery-charge-value').textContent = `₹${Number(data.deliveryCharge).toFixed(2)}`;
+    getElement('delivery-charge-input').value = data.deliveryCharge;
+  } catch (error) {
+    showToast(error.message, true);
+  }
+};
+
+getElement('delivery-charge-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const charge = Number(getElement('delivery-charge-input').value);
+  if (isNaN(charge) || charge < 0) {
+    showToast('Enter a valid delivery charge.', true);
+    return;
+  }
+  try {
+    const data = await api.put('/delivery-charge', { deliveryCharge: charge });
+    getElement('delivery-charge-value').textContent = `₹${Number(data.deliveryCharge).toFixed(2)}`;
+    showToast('Delivery charge updated successfully.');
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
+
 getElement('admin-logout-btn').addEventListener('click', () => {
+  sessionStorage.removeItem('farmfura_admin_token');
   window.location.reload();
 });
 getElement('clear-orders-btn').addEventListener('click', () => window.clearCompletedOrders());
@@ -333,11 +408,10 @@ getElement('add-vegetable-form').addEventListener('submit', async (e) => {
 api.post = async (path, body) => {
   const res = await fetch(`/api/admin${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authenticatedHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error((await res.json()).error || 'Server error');
-  return res.json();
+  return parseResponse(res);
 };
 
 initAdminLogin();
@@ -345,5 +419,6 @@ initAdminLogin();
 window.navigateTo = (pageId) => {
   navigateTo(pageId);
   if (pageId === 'vegetables-page') renderVegetablesPage();
+  if (pageId === 'delivery-charge-page') renderDeliveryChargePage();
 };
 window.clearCompletedOrders = window.clearCompletedOrders;

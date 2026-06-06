@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { bikeCarriers, DELIVERY_FEE } from '../../constants/products.js';
+import { products } from '../../constants/products.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import { getDb, getUser, updateDb } from '../../config/db.js';
 
@@ -7,9 +7,47 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/', (req, res) => {
-  const orders = getDb().orders.filter((o) => o.phone === req.user.phone);
+  const orders = getDb().orders
+    .filter((o) => o.phone === req.user.phone)
+    .sort((a, b) => b.timestamp - a.timestamp);
   res.json(orders);
 });
+
+function getPricedItems(db, items) {
+  const catalog = [...products, ...(db.customVegetables || [])];
+  const quantitiesById = new Map();
+  for (const item of items) {
+    const productId = Number(item.id);
+    const quantity = Number(item.quantity);
+    quantitiesById.set(productId, (quantitiesById.get(productId) || 0) + quantity);
+  }
+
+  const pricedItems = Array.from(quantitiesById, ([productId, quantity]) => {
+    const product = catalog.find((entry) => entry.id === productId);
+    const price = db.productOverrides?.[productId];
+    const minimum = ['bundle', 'piece', 'pack'].includes(product?.unit) ? 1 : 0.25;
+    const validStep = product?.unit === 'kg'
+      ? Math.abs(quantity * 4 - Math.round(quantity * 4)) < 0.000001
+      : Number.isInteger(quantity);
+    if (!product || price == null || !Number.isFinite(quantity) || quantity < minimum || !validStep) {
+      return null;
+    }
+    return {
+      id: product.id,
+      name: product.name,
+      names: product.names,
+      unit: product.unit,
+      image: product.image,
+      price: Number(price),
+      quantity,
+    };
+  });
+
+  if (pricedItems.some((item) => !item)) {
+    return null;
+  }
+  return pricedItems;
+}
 
 router.post('/', (req, res) => {
   const { items, addressId, deliverySlot, paymentMethod, liveLocation } = req.body;
@@ -22,8 +60,15 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Please add and select a shipping address.' });
   }
 
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = subtotal + DELIVERY_FEE;
+  const db = getDb();
+  const pricedItems = getPricedItems(db, items);
+  if (!pricedItems) {
+    return res.status(400).json({ error: 'One or more products are unavailable or do not have an admin price.' });
+  }
+
+  const deliveryFee = db.settings?.deliveryCharge ?? 15;
+  const subtotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = subtotal + deliveryFee;
   const orderId = `#FF${Date.now().toString().slice(-4)}`;
 
   const order = {
@@ -31,9 +76,9 @@ router.post('/', (req, res) => {
     phone: req.user.phone,
     customer: address?.name || user?.name || 'Valued Customer',
     timestamp: Date.now(),
-    items,
+    items: pricedItems,
     subtotal,
-    deliveryFee: DELIVERY_FEE,
+    deliveryFee,
     total,
     status: 'Pending',
     deliverySlot: deliverySlot || 'morning',
@@ -43,26 +88,60 @@ router.post('/', (req, res) => {
 
   updateDb((db) => {
     db.orders.unshift(order);
-    db.pendingOrders.push({
-      id: orderId,
-      customer: order.customer,
-      items: items.length,
-      total,
-      status: 'pending',
-    });
+    db.pendingOrders.unshift({ ...order });
   });
-
-  const carrier = bikeCarriers[Math.floor(Math.random() * bikeCarriers.length)];
 
   res.status(201).json({
     order,
-    carrier,
-    deliveryStages: ['waiting', 'accepted', 'on_the_way', 'arrived'],
   });
 });
 
-router.get('/carriers', (_req, res) => {
-  res.json(bikeCarriers);
+router.put('/:id', (req, res) => {
+  const items = req.body.items;
+  if (!Array.isArray(items) || !items.length) {
+    return res.status(400).json({ error: 'An order must contain at least one item.' });
+  }
+
+  const db = getDb();
+  const order = db.orders.find(
+    (entry) => entry.id === req.params.id && entry.phone === req.user.phone
+  );
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  if (order.status?.toLowerCase() !== 'pending') {
+    return res.status(409).json({ error: 'Only pending orders can be edited.' });
+  }
+
+  const pricedItems = getPricedItems(db, items);
+  if (!pricedItems) {
+    return res.status(400).json({ error: 'One or more products are unavailable or do not have an admin price.' });
+  }
+
+  const subtotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const deliveryFee = db.settings?.deliveryCharge ?? order.deliveryFee ?? 0;
+  const updatedOrder = {
+    ...order,
+    items: pricedItems,
+    subtotal,
+    deliveryFee,
+    total: subtotal + deliveryFee,
+    updatedAt: Date.now(),
+  };
+
+  updateDb((currentDb) => {
+    const orderIndex = currentDb.orders.findIndex(
+      (entry) => entry.id === req.params.id && entry.phone === req.user.phone
+    );
+    currentDb.orders[orderIndex] = updatedOrder;
+
+    const pendingIndex = currentDb.pendingOrders.findIndex((entry) => entry.id === req.params.id);
+    if (pendingIndex >= 0) {
+      currentDb.pendingOrders[pendingIndex] = { ...updatedOrder };
+    }
+  });
+
+  res.json(updatedOrder);
 });
 
 export default router;

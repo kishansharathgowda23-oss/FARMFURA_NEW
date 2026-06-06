@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, clearSession, loadStoredUser, saveSession } from './api';
 import Toast from './components/Toast';
 import { formatQty, minQty, productName, qtyStep, t, translations } from './translations';
@@ -14,15 +14,6 @@ const PAGES = {
   ORDER_STATUS: 'order-status',
 };
 
-const DELIVERY_FEE = 15;
-const MOCK_LOCATIONS = [
-  'Indiranagar Double Road, Stage 2, Bengaluru, Karnataka 560038',
-  'Jayanagar 4th Block, Near Complex, Bengaluru, Karnataka 560011',
-  'Koramangala 3rd Block, 80 Feet Road, Bengaluru, Karnataka 560034',
-  'Malleshwaram 15th Cross, Margosa Road, Bengaluru, Karnataka 560003',
-  'Whitefield Main Road, Near ITPL, Bengaluru, Karnataka 560066',
-];
-
 export default function App() {
   const [lang, setLang] = useState('en');
   const [page, setPage] = useState(PAGES.LOGIN);
@@ -32,6 +23,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [orderProducts, setOrderProducts] = useState([]);
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
@@ -42,14 +34,12 @@ export default function App() {
   const [paymentMethod, setPaymentMethod] = useState('cod');
   const [toast, setToast] = useState({ msg: '', visible: false, error: false, action: null });
   const [showAddressModal, setShowAddressModal] = useState(false);
-  const [showChatModal, setShowChatModal] = useState(false);
   const [addressForm, setAddressForm] = useState({ name: '', address: '', city: '', pin: '' });
   const [liveLocationText, setLiveLocationText] = useState('No live location shared yet.');
-  const [carrier, setCarrier] = useState(null);
-  const [deliveryStatus, setDeliveryStatus] = useState(0);
-  const [mapStatus, setMapStatus] = useState('');
+  const [deliveryCharge, setDeliveryCharge] = useState(15);
   const [quantities, setQuantities] = useState({});
-  const deliveryTimer = useRef(null);
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [orderProductId, setOrderProductId] = useState('');
 
   const showToastMsg = useCallback((msg, isError = false, action = null) => {
     setToast({ msg, visible: true, error: isError, action });
@@ -64,6 +54,15 @@ export default function App() {
       showToastMsg(e.message, true);
     }
   }, [showToastMsg]);
+
+  const loadDeliveryCharge = useCallback(async () => {
+    try {
+      const data = await api.getDeliveryCharge();
+      setDeliveryCharge(Number(data.deliveryCharge) || 0);
+    } catch {
+      // If the admin endpoint is unavailable, keep default charge
+    }
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -80,6 +79,7 @@ export default function App() {
 
   useEffect(() => {
     api.getCategories().then(setCategories).catch(() => {});
+    loadDeliveryCharge();
     const stored = loadStoredUser();
     if (stored?.phone && localStorage.getItem('farmfura_token')) {
       setLoggedIn(true);
@@ -88,11 +88,39 @@ export default function App() {
       setPage(PAGES.SHOP);
       refreshUser();
     }
-  }, [refreshUser]);
+  }, [refreshUser, loadDeliveryCharge]);
 
   useEffect(() => {
     if (loggedIn) loadProducts(category, search);
+  }, [loggedIn, page, category, search, loadProducts]);
+
+  useEffect(() => {
+    const refreshPrices = () => {
+      if (loggedIn) loadProducts(category, search);
+    };
+    window.addEventListener('focus', refreshPrices);
+    return () => window.removeEventListener('focus', refreshPrices);
   }, [loggedIn, category, search, loadProducts]);
+
+  useEffect(() => {
+    if (!products.length) return;
+    const prices = new Map(products.map((product) => [product.id, product.price]));
+    setCart((current) =>
+      current.map((item) => prices.has(item.id) ? { ...item, price: prices.get(item.id) } : item)
+    );
+  }, [products]);
+
+  useEffect(() => {
+    if (!loggedIn || (page !== PAGES.CART && page !== PAGES.CHECKOUT)) return;
+    api.getProducts().then((latestProducts) => {
+      const latestById = new Map(latestProducts.map((product) => [product.id, product]));
+      setCart((current) =>
+        current
+          .filter((item) => latestById.has(item.id))
+          .map((item) => ({ ...item, price: latestById.get(item.id).price }))
+      );
+    }).catch((error) => showToastMsg(error.message, true));
+  }, [loggedIn, page, showToastMsg]);
 
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
 
@@ -135,10 +163,8 @@ export default function App() {
     try {
       await api.sendOtp(cred);
       setPage(PAGES.OTP);
-      setTimeout(() => {
-        setOtp('1234');
-        showToastMsg(t(lang, 'otp_sent_toast', { credential: cred }));
-      }, 400);
+      setOtp('');
+      showToastMsg(t(lang, 'otp_sent_toast', { credential: cred }));
     } catch (e) {
       showToastMsg(e.message, true);
     }
@@ -192,33 +218,45 @@ export default function App() {
       showToastMsg('Geolocation is not supported.', true);
       return;
     }
-    setLiveLocationText('Fetching live coordinates...');
+    const consent = window.confirm(
+      'Farmfura uses your current location only to create the delivery address for this order. Allow location access?'
+    );
+    if (!consent) {
+      setLiveLocationText('Location was not shared. You can select or add an address instead.');
+      return;
+    }
+    setLiveLocationText('Requesting location permission...');
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const lat = pos.coords.latitude;
         const lon = pos.coords.longitude;
-        const chosen = MOCK_LOCATIONS[Math.floor(Math.random() * MOCK_LOCATIONS.length)];
         setLiveLocationText(`Latitude: ${lat.toFixed(4)}, Longitude: ${lon.toFixed(4)}`);
         try {
           const created = await api.addAddress({
             name: user?.name || 'Live GPS User',
-            address: `GPS (${lat.toFixed(4)}, ${lon.toFixed(4)}) - ${chosen}`,
-            city: 'Bengaluru',
-            pin: '560001',
+            address: `Current location: ${lat.toFixed(6)}, ${lon.toFixed(6)}`,
+            city: 'Location shared by customer',
+            pin: 'GPS',
             lat,
             lon,
           });
           setAddresses((a) => [...a, created]);
           setSelectedAddressId(String(created.id));
-          showToastMsg('📍 Live location pinned and selected!');
+          showToastMsg('Live location shared and selected.');
         } catch (err) {
           showToastMsg(err.message, true);
         }
       },
-      () => {
-        setLiveLocationText('Failed to fetch live location.');
-        showToastMsg('Geolocation access denied.', true);
-      }
+      (error) => {
+        const message = error.code === error.PERMISSION_DENIED
+          ? 'Location permission was denied. Please add or select an address.'
+          : error.code === error.TIMEOUT
+            ? 'Location request timed out. Please try again or add an address.'
+            : 'Your location could not be determined. Please add or select an address.';
+        setLiveLocationText(message);
+        showToastMsg(message, true);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   }
 
@@ -228,7 +266,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await api.placeOrder({
+      await api.placeOrder({
         items: cart.map(({ id, name, names, price, quantity, unit, image }) => ({
           id, name, names, price, quantity, unit, image,
         })),
@@ -236,25 +274,8 @@ export default function App() {
         deliverySlot,
         paymentMethod,
       });
-      setCarrier(res.carrier);
       setCart([]);
-      setDeliveryStatus(0);
-      setMapStatus(t(lang, 'map_eta_10'));
       setPage(PAGES.ORDER_STATUS);
-      clearInterval(deliveryTimer.current);
-      deliveryTimer.current = setInterval(() => {
-        setDeliveryStatus((s) => {
-          if (s >= 3) {
-            clearInterval(deliveryTimer.current);
-            return s;
-          }
-          const next = s + 1;
-          if (next === 1) setMapStatus(t(lang, 'map_eta_10'));
-          if (next === 2) setMapStatus(t(lang, 'map_eta_5'));
-          if (next === 3) setMapStatus(t(lang, 'map_arrived'));
-          return next;
-        });
-      }, 5000);
       const ords = await api.getOrders();
       setOrders(ords);
     } catch (e) {
@@ -264,10 +285,117 @@ export default function App() {
 
   async function loadOrders() {
     try {
-      setOrders(await api.getOrders());
+      const [orderList, availableProducts] = await Promise.all([
+        api.getOrders(),
+        api.getProducts(),
+      ]);
+      setOrders(orderList);
+      setOrderProducts(availableProducts);
     } catch (e) {
       showToastMsg(e.message, true);
     }
+  }
+
+  function startEditingOrder(order) {
+    setEditingOrder({
+      ...order,
+      items: order.items.map((item) => ({ ...item })),
+    });
+    setOrderProductId('');
+  }
+
+  function changeOrderItemQuantity(itemId, amount) {
+    setEditingOrder((current) => ({
+      ...current,
+      items: current.items.map((item) => {
+        if (item.id !== itemId) return item;
+        const product = orderProducts.find((entry) => entry.id === itemId) || item;
+        const nextQuantity = Math.max(
+          minQty(product),
+          Number((item.quantity + amount).toFixed(2))
+        );
+        return { ...item, quantity: nextQuantity };
+      }),
+    }));
+  }
+
+  function removeOrderItem(itemId) {
+    setEditingOrder((current) => ({
+      ...current,
+      items: current.items.filter((item) => item.id !== itemId),
+    }));
+  }
+
+  function addProductToOrder() {
+    const product = orderProducts.find((entry) => entry.id === Number(orderProductId));
+    if (!product) return;
+    setEditingOrder((current) => {
+      const existing = current.items.find((item) => item.id === product.id);
+      if (existing) {
+        return {
+          ...current,
+          items: current.items.map((item) =>
+            item.id === product.id
+              ? { ...item, quantity: Number((item.quantity + qtyStep(product)).toFixed(2)), price: product.price }
+              : item
+          ),
+        };
+      }
+      return {
+        ...current,
+        items: [...current.items, { ...product, quantity: minQty(product) }],
+      };
+    });
+    setOrderProductId('');
+  }
+
+  async function saveOrderChanges() {
+    if (!editingOrder.items.length) {
+      showToastMsg(t(lang, 'order_must_have_item'), true);
+      return;
+    }
+    try {
+      const updated = await api.updateOrder(editingOrder.id, {
+        items: editingOrder.items.map(({ id, quantity }) => ({ id, quantity })),
+      });
+      setOrders((current) =>
+        current.map((order) => order.id === updated.id ? updated : order)
+      );
+      setEditingOrder(null);
+      showToastMsg(t(lang, 'order_updated_toast'));
+    } catch (error) {
+      showToastMsg(error.message, true);
+      loadOrders();
+    }
+  }
+
+  function buyAgain(order) {
+    const availableById = new Map(orderProducts.map((product) => [product.id, product]));
+    const availableItems = order.items
+      .filter((item) => availableById.has(item.id))
+      .map((item) => ({
+        ...availableById.get(item.id),
+        quantity: item.quantity,
+      }));
+    if (!availableItems.length) {
+      showToastMsg(t(lang, 'reorder_unavailable'), true);
+      return;
+    }
+    setCart((current) => {
+      const next = current.map((item) => ({ ...item }));
+      availableItems.forEach((item) => {
+        const existing = next.find((entry) => entry.id === item.id);
+        if (existing) {
+          existing.quantity = Number((existing.quantity + item.quantity).toFixed(2));
+          existing.price = item.price;
+        } else {
+          next.push(item);
+        }
+      });
+      return next;
+    });
+    setPage(PAGES.CART);
+    showToastMsg(t(lang, 'reorder_added_to_cart'));
   }
 
   function startVoiceSearch() {
@@ -282,13 +410,6 @@ export default function App() {
     rec.onerror = () => showToastMsg('Voice recognition error.', true);
     rec.start();
   }
-
-  const statusMessages = [
-    t(lang, 'delivery_status_waiting'),
-    t(lang, 'delivery_status_accepted'),
-    t(lang, 'delivery_status_on_the_way'),
-    t(lang, 'delivery_status_arrived'),
-  ];
 
   return (
     <>
@@ -363,7 +484,14 @@ export default function App() {
               <div className="bg-white p-8 rounded-2xl shadow-lg text-center space-y-4">
                 <h2 className="text-2xl font-bold">{t(lang, 'login_otp_title')}</h2>
                 <p className="text-gray-600">{t(lang, 'login_otp_subtitle')}</p>
-                <input type="text" value={otp} readOnly className="w-full p-3 border rounded-md text-center bg-gray-100" />
+                <input
+                  type="text"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  className="w-full p-3 border rounded-md text-center"
+                />
                 <button type="button" onClick={handleVerifyOtp} className="w-full bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700">
                   {t(lang, 'login_verify_btn')}
                 </button>
@@ -425,7 +553,7 @@ export default function App() {
                         alt={product.name}
                         className="w-full h-32 object-cover"
                         onError={(e) => {
-                          e.target.src = 'https://placehold.co/400x300/e0e0e0/ffffff?text=No+Image';
+                          e.currentTarget.style.display = 'none';
                         }}
                       />
                       <div className="p-4">
@@ -516,9 +644,12 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <div className="lg:col-span-2 bg-white p-6 rounded-lg shadow-md space-y-6">
                   <div className="bg-indigo-50 p-4 rounded-lg border border-indigo-100 space-y-3">
-                    <h3 className="font-semibold text-indigo-900">📍 Live Location Delivery</h3>
+                    <h3 className="font-semibold text-indigo-900">Live Location Delivery</h3>
+                    <p className="text-xs text-indigo-800">
+                      Your browser will ask permission before sharing your current coordinates with Farmfura admin.
+                    </p>
                     <button type="button" onClick={pinLiveLocation} className="bg-indigo-600 text-white font-bold py-2 px-4 rounded-md text-sm">
-                      Pin My Live Location
+                      Allow and Share My Location
                     </button>
                     <p className="text-xs text-indigo-800 italic">{liveLocationText}</p>
                   </div>
@@ -582,11 +713,11 @@ export default function App() {
                     </div>
                     <div className="flex justify-between text-gray-600">
                       <span>{t(lang, 'summary_delivery')}</span>
-                      <span>₹{DELIVERY_FEE.toFixed(2)}</span>
+                      <span>₹{deliveryCharge.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between text-xl font-bold">
                       <span>{t(lang, 'summary_total')}</span>
-                      <span>₹{(subtotal + DELIVERY_FEE).toFixed(2)}</span>
+                      <span>₹{(subtotal + deliveryCharge).toFixed(2)}</span>
                     </div>
                   </div>
                   <button type="button" onClick={placeOrder} className="w-full mt-6 bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700">
@@ -603,22 +734,160 @@ export default function App() {
               {orders.length === 0 ? (
                 <p className="text-center text-gray-500 py-12">{t(lang, 'no_orders')}</p>
               ) : (
-                orders.map((order) => (
-                  <div key={order.id} className="bg-white p-4 rounded-lg shadow-sm mb-4 flex flex-col sm:flex-row justify-between">
-                    <div>
-                      <p className="font-bold">{t(lang, 'order_id')}: {order.id}</p>
-                      <p className="text-sm text-gray-600">{t(lang, 'order_date')}: {new Date(order.timestamp).toLocaleDateString()}</p>
-                      <p className="text-sm text-gray-500">{t(lang, 'order_items')}: {order.items?.map((i) => productName(i, lang)).join(', ')}</p>
+                orders.map((order) => {
+                  const isPending = order.status?.toLowerCase() === 'pending';
+                  const isEditing = editingOrder?.id === order.id;
+                  const displayedOrder = isEditing ? editingOrder : order;
+                  const itemsSubtotal = displayedOrder.items.reduce(
+                    (sum, item) => sum + item.price * item.quantity,
+                    0
+                  );
+                  const displayedTotal = itemsSubtotal + Number(displayedOrder.deliveryFee || 0);
+
+                  return (
+                    <div key={order.id} className="bg-white p-5 rounded-xl shadow-sm mb-5 border border-gray-100">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
+                        <div>
+                          <p className="font-bold text-lg">{t(lang, 'order_id')}: {order.id}</p>
+                          <p className="text-sm text-gray-600">
+                            {t(lang, 'order_date')}: {new Date(order.timestamp).toLocaleString()}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-xl font-bold text-green-700">₹{displayedTotal.toFixed(2)}</span>
+                          <span className={`text-sm px-3 py-1 rounded-full ${
+                            isPending ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'
+                          }`}>
+                            {order.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        {displayedOrder.items.map((item) => {
+                          const product = orderProducts.find((entry) => entry.id === item.id) || item;
+                          const step = qtyStep(product);
+                          const minimum = minQty(product);
+                          return (
+                            <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-gray-50 rounded-lg">
+                              <div className="min-w-0">
+                                <p className="font-semibold">{productName(item, lang)}</p>
+                                <p className="text-sm text-gray-600">
+                                  ₹{item.price.toFixed(2)} × {formatQty(item, lang)}
+                                </p>
+                              </div>
+                              {isEditing ? (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={item.quantity <= minimum}
+                                    onClick={() => changeOrderItemQuantity(item.id, -step)}
+                                    className="h-9 w-9 rounded-full border bg-white font-bold disabled:opacity-40"
+                                  >
+                                    -
+                                  </button>
+                                  <span className="w-20 text-center text-sm font-semibold">{formatQty(item, lang)}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => changeOrderItemQuantity(item.id, step)}
+                                    className="h-9 w-9 rounded-full border bg-white font-bold"
+                                  >
+                                    +
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeOrderItem(item.id)}
+                                    className="ml-2 text-sm font-semibold text-red-600 hover:text-red-800"
+                                  >
+                                    {t(lang, 'remove_item')}
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="font-semibold">₹{(item.price * item.quantity).toFixed(2)}</span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {isEditing && (
+                        <div className="mt-4 p-4 border border-green-200 bg-green-50 rounded-lg">
+                          <label className="block text-sm font-semibold text-green-900 mb-2">
+                            {t(lang, 'add_vegetable')}
+                          </label>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <select
+                              value={orderProductId}
+                              onChange={(event) => setOrderProductId(event.target.value)}
+                              className="flex-1 p-2.5 border rounded-md bg-white"
+                            >
+                              <option value="">{t(lang, 'select_vegetable')}</option>
+                              {orderProducts
+                                .filter((product) => !displayedOrder.items.some((item) => item.id === product.id))
+                                .map((product) => (
+                                  <option key={product.id} value={product.id}>
+                                    {productName(product, lang)} - ₹{product.price}/{product.unit}
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={!orderProductId}
+                              onClick={addProductToOrder}
+                              className="bg-green-600 text-white font-semibold px-5 py-2.5 rounded-md disabled:opacity-40"
+                            >
+                              {t(lang, 'add_vegetable')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {isPending && (
+                        <div className="mt-4 pt-4 border-t">
+                          <p className="text-xs text-gray-500 mb-3">{t(lang, 'order_edit_pending_only')}</p>
+                          {isEditing ? (
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={saveOrderChanges}
+                                disabled={!displayedOrder.items.length}
+                                className="bg-green-600 text-white font-bold px-5 py-2 rounded-md disabled:opacity-40"
+                              >
+                                {t(lang, 'save_order')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingOrder(null)}
+                                className="bg-gray-200 text-gray-800 font-semibold px-5 py-2 rounded-md"
+                              >
+                                {t(lang, 'cancel_edit')}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => startEditingOrder(order)}
+                              className="bg-blue-600 text-white font-bold px-5 py-2 rounded-md hover:bg-blue-700"
+                            >
+                              {t(lang, 'edit_order')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {!isPending && (
+                        <div className="mt-4 pt-4 border-t">
+                          <button
+                            type="button"
+                            onClick={() => buyAgain(order)}
+                            className="bg-green-600 text-white font-bold px-5 py-2 rounded-md hover:bg-green-700"
+                          >
+                            {t(lang, 'buy_again')}
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center gap-4 mt-2 sm:mt-0">
-                      <span className="text-xl font-bold text-green-700">₹{order.total?.toFixed(2)}</span>
-                      <span className="text-sm px-3 py-1 rounded-full bg-yellow-100 text-yellow-800">{order.status}</span>
-                      <button type="button" onClick={() => setShowChatModal(true)} className="bg-blue-500 text-white px-3 py-1 rounded-md text-sm">
-                        {t(lang, 'chat_btn')}
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -657,34 +926,17 @@ export default function App() {
             </div>
           )}
 
-          {page === PAGES.ORDER_STATUS && carrier && (
+          {page === PAGES.ORDER_STATUS && (
             <div className="max-w-2xl mx-auto bg-white p-8 rounded-lg shadow-md text-center">
               <h1 className="text-3xl font-bold mb-2">{t(lang, 'delivery_status_title')}</h1>
-              <p className="text-gray-600 mb-6">{statusMessages[deliveryStatus]}</p>
-              {deliveryStatus > 0 && (
-                <div className="bg-gray-100 p-4 rounded-lg space-y-4 text-left">
-                  <div className="flex items-center gap-4">
-                    <img src={`https://placehold.co/80x80/facc15/000000?text=${carrier.name.charAt(0)}`} alt="" className="rounded-full w-16 h-16" />
-                    <div>
-                      <h3 className="font-bold text-green-800">{carrier.name}</h3>
-                      <p className="text-xs text-gray-500">{t(lang, 'carrier_vehicle_label')} {carrier.vehicle}</p>
-                    </div>
-                  </div>
-                  <div className="relative">
-                    <img src="https://i.imgur.com/g1p4e1e.png" alt="map" className="w-full h-48 object-cover rounded-md" />
-                    <span className="absolute top-2 left-2 bg-white text-xs font-semibold px-2 py-1 rounded-full shadow">{mapStatus}</span>
-                  </div>
-                  <button type="button" onClick={() => setShowChatModal(true)} className="w-full bg-blue-500 text-white font-bold py-2 rounded-md">
-                    {t(lang, 'chat_with_carrier_btn')}
-                  </button>
-                </div>
-              )}
+              <p className="text-gray-600 mb-6">{t(lang, 'delivery_status_waiting')}</p>
+              <div className="bg-gray-100 p-6 rounded-lg text-left text-sm text-gray-700">
+                <p>Your order has been sent directly to the Farmfura admin for processing.</p>
+                <p className="mt-2">The admin will review the items, delivery address, payment method, and delivery slot.</p>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  clearInterval(deliveryTimer.current);
-                  setPage(PAGES.SHOP);
-                }}
+                onClick={() => setPage(PAGES.SHOP)}
                 className="mt-8 bg-green-600 text-white font-bold py-3 px-8 rounded-md"
               >
                 {t(lang, 'continue_shopping_btn')}
@@ -744,20 +996,6 @@ export default function App() {
                 {t(lang, 'address_modal_save_btn')}
               </button>
             </form>
-          </div>
-        </div>
-      )}
-
-      {showChatModal && (
-        <div className="fixed inset-0 bg-gray-900/50 flex items-center justify-center p-4 z-[70]">
-          <div className="bg-white rounded-lg shadow-2xl w-full max-w-md">
-            <div className="flex justify-between p-4 border-b">
-              <h2 className="font-bold">{t(lang, 'chat_modal_title')}</h2>
-              <button type="button" onClick={() => setShowChatModal(false)} className="text-2xl">×</button>
-            </div>
-            <div className="p-4">
-              <div className="bg-gray-200 rounded-xl p-3 text-sm max-w-xs">{t(lang, 'chat_modal_default_msg')}</div>
-            </div>
           </div>
         </div>
       )}

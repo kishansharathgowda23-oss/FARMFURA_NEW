@@ -8,10 +8,14 @@ const DATA_FILE = path.join(__dirname, '..', '..', 'data', 'db.json');
 const defaultDb = {
   users: {},
   otpSessions: {},
+  adminOtpSessions: {},
   orders: [],
   pendingOrders: [],
   productOverrides: {},
   customVegetables: [],
+  settings: {
+    deliveryCharge: 15,
+  },
 };
 
 function readDb() {

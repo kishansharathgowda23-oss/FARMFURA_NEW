@@ -60,11 +60,3 @@ export const products = [
   { id: 47, name: 'Unripe Jackfruit', category: 'other', unit: 'kg', image: 'https://raw.githubusercontent.com/kishansharathgowda23-oss/farmfura-images./main/KISHAN%20D/unripe%20jackfruit.jpg', names: { kn: 'ಹಲಸಿನಕಾಯಿ', hi: 'कच्चा कटहल' } },
   { id: 49, name: 'Unripe Tamarind', category: 'exotic_herb', unit: 'kg', image: 'https://raw.githubusercontent.com/kishansharathgowda23-oss/farmfura-images./main/KISHAN%20D/KISHAN%20D/unripe%20tamarind.png', names: { kn: 'ಹುಣಸೆಕಾಯಿ', hi: 'कच्ची इमली' } },
 ].sort((a, b) => a.name.localeCompare(b.name));
-
-export const bikeCarriers = [
-  { id: 'BC001', name: 'Priya Sharma', vehicle: 'TVS Jupiter' },
-  { id: 'BC002', name: 'Suresh Singh', vehicle: 'Honda Activa' },
-];
-
-export const DELIVERY_FEE = 15;
-export const DEMO_OTP = '1234';

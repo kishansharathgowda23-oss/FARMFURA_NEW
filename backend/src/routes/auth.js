@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { DEMO_OTP } from '../constants/products.js';
 import { signToken } from '../middleware/auth.js';
 import { getDb, getUser, saveUser, updateDb } from '../config/db.js';
 
@@ -10,20 +9,20 @@ router.post('/send-otp', (req, res) => {
   if (!/^\d{10}$/.test(phone)) {
     return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
   }
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
   updateDb((db) => {
-    db.otpSessions[phone] = { otp: DEMO_OTP, createdAt: Date.now() };
+    db.otpSessions[phone] = { otp, createdAt: Date.now() };
   });
-  res.json({
-    message: `OTP sent to ${phone}`,
-    demoOtp: DEMO_OTP,
-  });
+  console.log(`Farmfura OTP for ${phone}: ${otp}`);
+  res.json({ message: `OTP sent to ${phone}` });
 });
 
 router.post('/verify-otp', (req, res) => {
   const phone = String(req.body.phone || '').trim();
   const otp = String(req.body.otp || '').trim();
   const session = getDb().otpSessions[phone];
-  if (!session || session.otp !== otp) {
+  const isExpired = !session || Date.now() - session.createdAt > 5 * 60 * 1000;
+  if (isExpired || session.otp !== otp) {
     return res.status(400).json({ error: 'Invalid OTP.' });
   }
   let user = getUser(phone);

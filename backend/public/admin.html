@@ -31,26 +31,21 @@
 <body class="bg-gray-100">
   <div id="admin-login-wrapper" class="min-h-screen flex items-center justify-center p-4">
     <div class="max-w-md w-full">
-      <div id="admin-password-step" class="bg-white p-8 rounded-lg shadow-md">
+      <div id="admin-phone-step" class="bg-white p-8 rounded-lg shadow-md">
         <h2 class="text-2xl font-bold text-center text-gray-800 mb-6">Admin Panel Login</h2>
+        <p class="text-center text-sm text-gray-600 mb-6">Enter the registered admin mobile number.</p>
         <form id="admin-login-form" class="space-y-4">
-          <input type="email" id="admin-email" placeholder="Email" class="w-full p-3 border rounded-md focus:ring-2 focus:ring-green-500 outline-none" required />
-          <div class="relative">
-            <input type="password" id="admin-password" placeholder="Password" class="w-full p-3 border rounded-md focus:ring-2 focus:ring-green-500 outline-none pr-10" required />
-            <button type="button" id="toggle-password-visibility" class="absolute inset-y-0 right-0 px-3 flex items-center text-gray-500 hover:text-gray-700">
-              <svg id="eye-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-              <svg id="eye-off-icon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
-            </button>
-          </div>
-          <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700 transition-colors">Continue</button>
+          <input type="tel" id="admin-phone" inputmode="numeric" autocomplete="tel" placeholder="10-digit admin mobile number" class="w-full p-3 border rounded-md text-center tracking-wide focus:ring-2 focus:ring-green-500 outline-none" maxlength="10" required />
+          <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700 transition-colors">Send 6-Digit OTP</button>
         </form>
       </div>
       <div id="admin-otp-step" class="bg-white p-8 rounded-lg shadow-md hidden">
-        <h2 class="text-2xl font-bold text-center text-gray-800 mb-2">Two-Step Verification</h2>
-        <p class="text-center text-sm text-gray-600 mb-6">An OTP has been sent to your registered mobile number.</p>
+        <h2 class="text-2xl font-bold text-center text-gray-800 mb-2">Admin Verification</h2>
+        <p class="text-center text-sm text-gray-600 mb-6">Enter the generated 6-digit OTP. SMS delivery can be connected in production.</p>
         <form id="admin-otp-form" class="space-y-4">
-          <input type="text" id="admin-otp" placeholder="Enter 6-digit OTP" class="w-full p-3 border rounded-md text-center tracking-widest focus:ring-2 focus:ring-green-500 outline-none" maxlength="6" required />
+          <input type="text" id="admin-otp" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter 6-digit OTP" class="w-full p-3 border rounded-md text-center tracking-widest focus:ring-2 focus:ring-green-500 outline-none" minlength="6" maxlength="6" required />
           <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 rounded-md hover:bg-green-700 transition-colors">Verify & Login</button>
+          <button type="button" id="admin-change-number" class="w-full text-sm font-semibold text-gray-600 hover:text-green-700">Change Number</button>
         </form>
       </div>
     </div>
@@ -85,6 +80,7 @@
           <div class="flex flex-wrap gap-4">
             <button onclick="navigateTo('orders-page')" class="bg-green-100 hover:bg-green-200 text-green-800 font-bold py-2.5 px-5 rounded-lg text-sm">View Customer Orders →</button>
             <button onclick="navigateTo('price-update-page')" class="bg-blue-100 hover:bg-blue-200 text-blue-800 font-bold py-2.5 px-5 rounded-lg text-sm">Manage Daily Buyer Prices →</button>
+            <button onclick="navigateTo('delivery-charge-page')" class="bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold py-2.5 px-5 rounded-lg text-sm">Set Delivery Charge →</button>
           </div>
         </div>
       </div>
@@ -142,6 +138,29 @@
             </thead>
             <tbody id="products-price-table-body"></tbody>
           </table>
+        </div>
+      </div>
+
+      <div id="delivery-charge-page" class="page">
+        <div class="mb-6">
+          <h2 class="text-2xl font-bold text-gray-800">Delivery Charge</h2>
+          <p class="text-sm text-gray-600 mt-1">Set the buyer-facing delivery charge used by new orders.</p>
+        </div>
+
+        <div class="bg-white rounded-lg shadow-md p-6 max-w-xl">
+          <div class="mb-4">
+            <label class="block text-sm font-semibold text-gray-700 mb-2">Current Delivery Charge (₹)</label>
+            <div class="flex items-center gap-2">
+              <span class="text-3xl font-bold text-green-700" id="delivery-charge-value">₹0</span>
+            </div>
+          </div>
+          <form id="delivery-charge-form" class="space-y-4">
+            <div>
+              <label class="block text-sm font-semibold text-gray-700">Delivery Charge Amount</label>
+              <input type="number" id="delivery-charge-input" min="0" step="0.5" class="w-full p-3 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" placeholder="Enter delivery charge" required />
+            </div>
+            <button type="submit" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 rounded-md transition">Save Delivery Charge</button>
+          </form>
         </div>
       </div>
 
@@ -211,11 +230,12 @@
     </main>
 
     <div id="admin-bottom-nav" class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50">
-      <div class="flex justify-around items-center h-16 max-w-md mx-auto">
-        <a href="#dashboard-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1 active">Home</a>
-        <a href="#orders-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1">Orders</a>
-        <a href="#price-update-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1">Price</a>
-        <a href="#vegetables-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1">Veggies</a>
+      <div class="flex justify-around items-center h-16 max-w-3xl mx-auto">
+        <a href="#dashboard-page" onclick="navigateTo('dashboard-page')" class="nav-link flex flex-col items-center justify-center w-1/5 pt-1 active">Home</a>
+        <a href="#orders-page" onclick="navigateTo('orders-page')" class="nav-link flex flex-col items-center justify-center w-1/5 pt-1">Orders</a>
+        <a href="#price-update-page" onclick="navigateTo('price-update-page')" class="nav-link flex flex-col items-center justify-center w-1/5 pt-1">Price</a>
+        <a href="#delivery-charge-page" onclick="navigateTo('delivery-charge-page')" class="nav-link flex flex-col items-center justify-center w-1/5 pt-1">Delivery</a>
+        <a href="#vegetables-page" onclick="navigateTo('vegetables-page')" class="nav-link flex flex-col items-center justify-center w-1/5 pt-1">Veggies</a>
       </div>
     </div>
   </div>

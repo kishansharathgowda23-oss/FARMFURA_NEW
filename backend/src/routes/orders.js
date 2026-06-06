@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { bikeCarriers, DELIVERY_FEE } from '../data/products.js';
+import { products } from '../constants/products.js';
 import { authMiddleware } from '../middleware/auth.js';
-import { getDb, getUser, updateDb } from '../store.js';
+import { getDb, getUser, updateDb } from '../config/db.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -22,8 +22,29 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Please add and select a shipping address.' });
   }
 
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = subtotal + DELIVERY_FEE;
+  const db = getDb();
+  const catalog = [...products, ...(db.customVegetables || [])];
+  const pricedItems = items.map((item) => {
+    const product = catalog.find((entry) => entry.id === Number(item.id));
+    const price = db.productOverrides?.[item.id];
+    if (!product || price == null) return null;
+    return {
+      id: product.id,
+      name: product.name,
+      names: product.names,
+      unit: product.unit,
+      image: product.image,
+      price: Number(price),
+      quantity: Number(item.quantity),
+    };
+  });
+  if (pricedItems.some((item) => !item || !Number.isFinite(item.quantity) || item.quantity <= 0)) {
+    return res.status(400).json({ error: 'One or more products are unavailable or do not have an admin price.' });
+  }
+
+  const deliveryFee = db.settings?.deliveryCharge ?? 15;
+  const subtotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = subtotal + deliveryFee;
   const orderId = `#FF${Date.now().toString().slice(-4)}`;
 
   const order = {
@@ -31,9 +52,9 @@ router.post('/', (req, res) => {
     phone: req.user.phone,
     customer: address?.name || user?.name || 'Valued Customer',
     timestamp: Date.now(),
-    items,
+    items: pricedItems,
     subtotal,
-    deliveryFee: DELIVERY_FEE,
+    deliveryFee,
     total,
     status: 'Pending',
     deliverySlot: deliverySlot || 'morning',
@@ -43,26 +64,12 @@ router.post('/', (req, res) => {
 
   updateDb((db) => {
     db.orders.unshift(order);
-    db.pendingOrders.push({
-      id: orderId,
-      customer: order.customer,
-      items: items.length,
-      total,
-      status: 'pending',
-    });
+    db.pendingOrders.unshift({ ...order });
   });
-
-  const carrier = bikeCarriers[Math.floor(Math.random() * bikeCarriers.length)];
 
   res.status(201).json({
     order,
-    carrier,
-    deliveryStages: ['waiting', 'accepted', 'on_the_way', 'arrived'],
   });
-});
-
-router.get('/carriers', (_req, res) => {
-  res.json(bikeCarriers);
 });
 
 export default router;
