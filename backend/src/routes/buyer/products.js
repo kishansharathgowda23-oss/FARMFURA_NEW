@@ -4,6 +4,12 @@ import { getDb } from '../../config/db.js';
 
 const router = Router();
 
+// Helper to merge static and custom vegetables
+function getAllProducts(db) {
+  const customVegetables = db.customVegetables || [];
+  return [...products, ...customVegetables];
+}
+
 router.get('/categories', (_req, res) => {
   res.json(categories);
 });
@@ -13,8 +19,9 @@ router.get('/', (req, res) => {
   const search = (req.query.search || '').toLowerCase().trim();
   const db = getDb();
   const overrides = db.productOverrides || {};
+  const allProducts = getAllProducts(db);
 
-  let list = products
+  let list = allProducts
     .map((product) => ({
       ...product,
       price: overrides[product.id],
@@ -36,10 +43,12 @@ router.get('/', (req, res) => {
 
 router.get('/:id', (req, res) => {
   const productId = Number(req.params.id);
-  const product = products.find((p) => p.id === productId);
+  const db = getDb();
+  const allProducts = getAllProducts(db);
+  const product = allProducts.find((p) => p.id === productId);
+  
   if (!product) return res.status(404).json({ error: 'Product not found' });
   
-  const db = getDb();
   const overrides = db.productOverrides || {};
   const price = overrides[productId];
   

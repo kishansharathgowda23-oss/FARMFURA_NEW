@@ -11,6 +11,7 @@ const defaultDb = {
   orders: [],
   pendingOrders: [],
   productOverrides: {},
+  customVegetables: [],
 };
 
 function readDb() {

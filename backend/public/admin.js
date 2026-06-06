@@ -249,13 +249,101 @@ const startPeriodicRefresh = () => {
   }, 30000);
 };
 
+window.renderVegetablesPage = async () => {
+  try {
+    const products = await api.get('/products');
+    const customVegetables = products.filter((p) => p.isCustom);
+    const list = getElement('custom-vegetables-list');
+    list.innerHTML = '';
+
+    if (!customVegetables.length) {
+      list.innerHTML = '<p class="text-sm text-gray-500 text-center py-4">No custom vegetables yet</p>';
+      return;
+    }
+
+    customVegetables.forEach((veg) => {
+      const item = document.createElement('div');
+      item.className = 'flex items-center justify-between p-3 bg-gray-50 rounded border border-gray-200';
+      item.innerHTML = `
+        <div class="flex-1">
+          <div class="font-semibold text-gray-800">${veg.name}</div>
+          <div class="text-xs text-gray-500">${veg.names?.kn} / ${veg.names?.hi} • ${veg.unit}</div>
+        </div>
+        <button data-veg-id="${veg.id}" class="delete-veg-btn bg-red-500 hover:bg-red-600 text-white text-xs font-bold py-1 px-2 rounded transition">Delete</button>
+      `;
+      list.appendChild(item);
+    });
+
+    list.querySelectorAll('.delete-veg-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (confirm('Delete this vegetable?')) {
+          try {
+            await api.delete(`/vegetables/${btn.dataset.vegId}`);
+            showToast('Vegetable deleted.');
+            renderVegetablesPage();
+          } catch (error) {
+            showToast(error.message, true);
+          }
+        }
+      });
+    });
+  } catch (error) {
+    showToast(error.message, true);
+  }
+};
+
 getElement('admin-logout-btn').addEventListener('click', () => {
   window.location.reload();
 });
 getElement('clear-orders-btn').addEventListener('click', () => window.clearCompletedOrders());
 getElement('price-search').addEventListener('input', () => renderPriceUpdatePage());
 
+// Handle add vegetable form
+getElement('add-vegetable-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nameEn = getElement('veg-name-en').value.trim();
+  const nameKn = getElement('veg-name-kn').value.trim();
+  const nameHi = getElement('veg-name-hi').value.trim();
+  const category = getElement('veg-category').value;
+  const unit = getElement('veg-unit').value;
+  const image = getElement('veg-image').value.trim();
+
+  if (!nameEn || !nameKn || !nameHi || !category || !unit || !image) {
+    showToast('All fields are required.', true);
+    return;
+  }
+
+  try {
+    await api.post('/vegetables', {
+      name: nameEn,
+      category,
+      unit,
+      image,
+      names: { en: nameEn, kn: nameKn, hi: nameHi },
+    });
+    showToast('Vegetable added successfully!');
+    getElement('add-vegetable-form').reset();
+    renderVegetablesPage();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+});
+
+// Add post method to api object
+api.post = async (path, body) => {
+  const res = await fetch(`/api/admin${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || 'Server error');
+  return res.json();
+};
+
 initAdminLogin();
 
-window.navigateTo = navigateTo;
+window.navigateTo = (pageId) => {
+  navigateTo(pageId);
+  if (pageId === 'vegetables-page') renderVegetablesPage();
+};
 window.clearCompletedOrders = window.clearCompletedOrders;

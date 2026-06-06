@@ -144,13 +144,78 @@
           </table>
         </div>
       </div>
+
+      <div id="vegetables-page" class="page">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+          <div>
+            <h2 class="text-2xl font-bold text-gray-800">Add New Vegetables</h2>
+            <p class="text-sm text-gray-600 mt-1">Create custom vegetables to add to your store.</p>
+          </div>
+          <button onclick="navigateTo('vegetables-page')" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition text-sm">+ Add Vegetable</button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Add Vegetable Form -->
+          <div class="bg-white rounded-lg shadow-md p-6">
+            <h3 class="text-lg font-bold text-gray-800 mb-4">Add New Vegetable</h3>
+            <form id="add-vegetable-form" class="space-y-4">
+              <div>
+                <label class="text-sm font-semibold text-gray-700">Vegetable Name (English)</label>
+                <input type="text" id="veg-name-en" placeholder="e.g., Tomato" class="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" required />
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-700">Kannada Name</label>
+                <input type="text" id="veg-name-kn" placeholder="ಕನ್ನಡ ಹೆಸರು" class="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" required />
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-700">Hindi Name</label>
+                <input type="text" id="veg-name-hi" placeholder="हिंदी नाम" class="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" required />
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-700">Category</label>
+                <select id="veg-category" class="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" required>
+                  <option value="">Select Category</option>
+                  <option value="leafy">🥬 Leafy Greens</option>
+                  <option value="root">🥔 Roots & Tubers</option>
+                  <option value="other">🥕 Other Vegetables</option>
+                  <option value="exotic_herb">🌿 Exotics & Herbs</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-700">Unit Type</label>
+                <select id="veg-unit" class="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" required>
+                  <option value="">Select Unit</option>
+                  <option value="kg">kg</option>
+                  <option value="bundle">bundle</option>
+                  <option value="piece">piece</option>
+                  <option value="pack">pack</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-700">Image URL</label>
+                <input type="url" id="veg-image" placeholder="https://example.com/image.jpg" class="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500 text-sm" required />
+              </div>
+              <button type="submit" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 rounded-md transition">Add Vegetable</button>
+            </form>
+          </div>
+
+          <!-- Custom Vegetables List -->
+          <div class="bg-white rounded-lg shadow-md p-6">
+            <h3 class="text-lg font-bold text-gray-800 mb-4">Custom Vegetables</h3>
+            <div id="custom-vegetables-list" class="space-y-2 max-h-96 overflow-y-auto">
+              <p class="text-sm text-gray-500 text-center py-4">No custom vegetables yet</p>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
 
     <div id="admin-bottom-nav" class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50">
       <div class="flex justify-around items-center h-16 max-w-md mx-auto">
-        <a href="#dashboard-page" class="nav-link flex flex-col items-center justify-center w-1/3 pt-1 active">Home</a>
-        <a href="#orders-page" class="nav-link flex flex-col items-center justify-center w-1/3 pt-1">Orders</a>
-        <a href="#price-update-page" class="nav-link flex flex-col items-center justify-center w-1/3 pt-1">Price</a>
+        <a href="#dashboard-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1 active">Home</a>
+        <a href="#orders-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1">Orders</a>
+        <a href="#price-update-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1">Price</a>
+        <a href="#vegetables-page" class="nav-link flex flex-col items-center justify-center w-1/4 pt-1">Veggies</a>
       </div>
     </div>
   </div>
