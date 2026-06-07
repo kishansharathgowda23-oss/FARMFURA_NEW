@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import crypto from 'crypto';
+import ExcelJS from 'exceljs';
 import { getDb, updateDb } from '../config/db.js';
+import { isMongoEnabled } from '../config/mongo.js';
 import { products, categories } from '../constants/products.js';
 import { adminAuthMiddleware, signAdminToken } from '../middleware/auth.js';
+import Order from '../models/Order.js';
 
 const router = Router();
 const ADMIN_PHONE_PEPPER = process.env.ADMIN_PHONE_PEPPER
@@ -10,6 +13,7 @@ const ADMIN_PHONE_PEPPER = process.env.ADMIN_PHONE_PEPPER
 const ADMIN_PHONE_HASH = process.env.ADMIN_PHONE_HASH
   || '80f0285cea1d1b8e107a11a01ab7a991e73f92ca0b1d648dc0cb9f36426473c9';
 const ADMIN_OTP_TTL_MS = 5 * 60 * 1000;
+const ORDER_STATUSES = ['Pending', 'Accepted', 'Packed', 'Out For Delivery', 'Delivered', 'Cancelled', 'Dispatched'];
 
 function hashOtp(value) {
   return crypto.createHmac('sha256', ADMIN_PHONE_PEPPER)
@@ -111,16 +115,25 @@ function getAllVegetables(db) {
   return [...staticWithPrices, ...customWithPrices];
 }
 
-router.get('/summary', (_req, res) => {
+router.get('/summary', async (_req, res) => {
   const db = getDb();
-  const pendingOrders = db.pendingOrders || [];
+  const orders = isMongoEnabled()
+    ? await Order.find().lean()
+    : db.orders || [];
+  const pendingOrders = isMongoEnabled()
+    ? orders.filter((order) => !['delivered', 'cancelled', 'dispatched'].includes(order.status?.toLowerCase()))
+    : db.pendingOrders || [];
   const customVegetables = db.customVegetables || [];
   const totalProducts = products.length + customVegetables.length;
+  const completedOrders = orders.filter((order) => ['delivered', 'dispatched'].includes(order.status?.toLowerCase()));
+  const totalRevenue = completedOrders.reduce((sum, order) => sum + Number(order.total || 0), 0);
   
   res.json({
     pendingOrdersCount: pendingOrders.filter((order) => order.status?.toLowerCase() === 'pending').length,
     totalProducts,
-    totalOrders: (db.orders || []).length,
+    totalOrders: orders.length,
+    completedOrdersCount: completedOrders.length,
+    totalRevenue,
   });
 });
 
@@ -177,6 +190,95 @@ router.patch('/orders/:id/dispatch', (req, res) => {
     return res.status(404).json({ error: 'Order not found.' });
   }
   res.json({ success: true });
+});
+
+router.patch('/orders/:id/status', (req, res) => {
+  const orderId = req.params.id;
+  const status = String(req.body.status || '').trim();
+  if (!ORDER_STATUSES.includes(status)) {
+    return res.status(400).json({ error: `Status must be one of: ${ORDER_STATUSES.join(', ')}` });
+  }
+
+  let updatedOrder = null;
+  updateDb((db) => {
+    db.pendingOrders = db.pendingOrders || [];
+    db.orders = db.orders || [];
+
+    const pendingOrder = db.pendingOrders.find((order) => order.id === orderId);
+    if (pendingOrder) {
+      pendingOrder.status = status;
+      updatedOrder = pendingOrder;
+    }
+
+    const masterOrder = db.orders.find((order) => order.id === orderId);
+    if (masterOrder) {
+      masterOrder.status = status;
+      updatedOrder = masterOrder;
+    }
+
+    if (['Delivered', 'Cancelled', 'Dispatched'].includes(status)) {
+      db.pendingOrders = db.pendingOrders.filter((order) => order.id !== orderId);
+    }
+  });
+
+  if (!updatedOrder) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  if (isMongoEnabled()) {
+    Order.updateOne({ legacyId: orderId }, { $set: { status } }).catch((error) => {
+      console.error('MongoDB order status mirror failed:', error.message);
+    });
+  }
+  return res.json(updatedOrder);
+});
+
+router.get('/orders/export', async (_req, res) => {
+  const orders = isMongoEnabled()
+    ? (await Order.find().sort({ createdAt: -1 }).lean()).map((order) => ({
+        id: order.legacyId,
+        customer: order.customer,
+        phone: order.phone,
+        items: order.items,
+        total: order.total,
+        status: order.status,
+        timestamp: order.createdAt ? new Date(order.createdAt).getTime() : null,
+      }))
+    : getDb().orders || [];
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Orders');
+
+  sheet.columns = [
+    { header: 'Order ID', key: 'id', width: 16 },
+    { header: 'Buyer Name', key: 'buyerName', width: 24 },
+    { header: 'Phone', key: 'phone', width: 16 },
+    { header: 'Vegetable', key: 'vegetable', width: 28 },
+    { header: 'Quantity', key: 'quantity', width: 14 },
+    { header: 'Total', key: 'total', width: 12 },
+    { header: 'Status', key: 'status', width: 18 },
+    { header: 'Date', key: 'date', width: 24 },
+  ];
+
+  orders.forEach((order) => {
+    const items = Array.isArray(order.items) && order.items.length ? order.items : [{ name: 'N/A', quantity: '' }];
+    items.forEach((item) => {
+      sheet.addRow({
+        id: order.id,
+        buyerName: order.customer || order.address?.name || 'Buyer',
+        phone: order.phone || '',
+        vegetable: item.name || 'N/A',
+        quantity: item.quantity || '',
+        total: Number(order.total || 0),
+        status: order.status || 'Pending',
+        date: order.timestamp ? new Date(order.timestamp).toLocaleString() : '',
+      });
+    });
+  });
+
+  sheet.getRow(1).font = { bold: true };
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="farmfura-orders.xlsx"');
+  await workbook.xlsx.write(res);
+  res.end();
 });
 
 router.delete('/orders/dispatched', (_req, res) => {

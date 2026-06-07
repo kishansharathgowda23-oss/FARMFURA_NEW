@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, clearSession, loadStoredUser, saveSession } from './api';
 import Toast from './components/Toast';
+import { isFirebaseAuthReady, sendFirebaseOtp, verifyFirebaseOtp } from './firebase';
 import { formatQty, minQty, productName, qtyStep, t, translations } from './translations';
 
 const PAGES = {
@@ -30,11 +31,14 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [addresses, setAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
   const [deliverySlot, setDeliverySlot] = useState('morning');
   const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [paymentDetails, setPaymentDetails] = useState({ upiId: '', cardNumber: '', cardExpiry: '', cardCvv: '' });
   const [toast, setToast] = useState({ msg: '', visible: false, error: false, action: null });
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [addressForm, setAddressForm] = useState({ name: '', address: '', city: '', pin: '' });
+  const [liveLocationName, setLiveLocationName] = useState('');
   const [liveLocationText, setLiveLocationText] = useState('No live location shared yet.');
   const [deliveryCharge, setDeliveryCharge] = useState(15);
   const [quantities, setQuantities] = useState({});
@@ -122,7 +126,14 @@ export default function App() {
     }).catch((error) => showToastMsg(error.message, true));
   }, [loggedIn, page, showToastMsg]);
 
+  useEffect(() => {
+    if (page === PAGES.CHECKOUT && !deliveryDate) {
+      setDeliveryDate(new Date().toISOString().slice(0, 10));
+    }
+  }, [page, deliveryDate]);
+
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  const today = new Date().toISOString().slice(0, 10);
 
   function addToCart(product, quantity) {
     if (!product.inStock) return;
@@ -161,10 +172,12 @@ export default function App() {
       return;
     }
     try {
-      await api.sendOtp(cred);
+      const data = isFirebaseAuthReady()
+        ? await sendFirebaseOtp(cred)
+        : await api.sendOtp(cred);
       setPage(PAGES.OTP);
       setOtp('');
-      showToastMsg(t(lang, 'otp_sent_toast', { credential: cred }));
+      showToastMsg(data.message || t(lang, 'otp_sent_toast', { credential: cred }));
     } catch (e) {
       showToastMsg(e.message, true);
     }
@@ -172,7 +185,14 @@ export default function App() {
 
   async function handleVerifyOtp() {
     try {
-      const data = await api.verifyOtp(phone.trim(), otp.trim());
+      const data = isFirebaseAuthReady()
+        ? await api.firebaseLogin(await verifyFirebaseOtp(otp.trim()))
+        : await api.verifyOtp(phone.trim(), otp.trim());
+      if (data.admin) {
+        sessionStorage.setItem('farmfura_admin_token', data.token);
+        window.location.assign(data.redirectTo || '/admin');
+        return;
+      }
       saveSession(data.token, data.user);
       setUser(data.user);
       setAddresses(data.user.addresses || []);
@@ -214,6 +234,11 @@ export default function App() {
   }
 
   function pinLiveLocation() {
+    const name = liveLocationName.trim();
+    if (!name) {
+      showToastMsg('Please enter a name to save this location.', true);
+      return;
+    }
     if (!navigator.geolocation) {
       showToastMsg('Geolocation is not supported.', true);
       return;
@@ -233,7 +258,7 @@ export default function App() {
         setLiveLocationText(`Latitude: ${lat.toFixed(4)}, Longitude: ${lon.toFixed(4)}`);
         try {
           const created = await api.addAddress({
-            name: user?.name || 'Live GPS User',
+            name,
             address: `Current location: ${lat.toFixed(6)}, ${lon.toFixed(6)}`,
             city: 'Location shared by customer',
             pin: 'GPS',
@@ -242,6 +267,7 @@ export default function App() {
           });
           setAddresses((a) => [...a, created]);
           setSelectedAddressId(String(created.id));
+          setLiveLocationName('');
           showToastMsg('Live location shared and selected.');
         } catch (err) {
           showToastMsg(err.message, true);
@@ -265,14 +291,28 @@ export default function App() {
       showToastMsg(t(lang, 'checkout_no_address_toast'), true);
       return;
     }
+    if (!deliveryDate) {
+      showToastMsg('Please select a delivery date.', true);
+      return;
+    }
+    const safePaymentDetails = paymentMethod === 'upi'
+      ? { upiId: paymentDetails.upiId.trim() }
+      : paymentMethod === 'card'
+        ? {
+            cardLast4: paymentDetails.cardNumber.replace(/\D/g, '').slice(-4),
+            cardExpiry: paymentDetails.cardExpiry.trim(),
+          }
+        : {};
     try {
       await api.placeOrder({
         items: cart.map(({ id, name, names, price, quantity, unit, image }) => ({
           id, name, names, price, quantity, unit, image,
         })),
         addressId: Number(selectedAddressId),
+        deliveryDate,
         deliverySlot,
         paymentMethod,
+        paymentDetails: safePaymentDetails,
       });
       setCart([]);
       setPage(PAGES.ORDER_STATUS);
@@ -460,6 +500,7 @@ export default function App() {
           </div>
         </div>
       </header>
+      <div id="firebase-recaptcha" />
 
       {!loggedIn && (
         <div className="flex items-center justify-center py-12 px-4">
@@ -587,8 +628,8 @@ export default function App() {
                     <span className="text-sm font-semibold text-gray-600">{t(lang, 'cart_subtotal')}</span>
                     <span className="text-lg font-bold text-green-700">₹{subtotal.toFixed(2)}</span>
                   </div>
-                  <button type="button" onClick={() => setPage(PAGES.CART)} className="w-full bg-green-600 text-white font-bold py-2.5 rounded-lg">
-                    {t(lang, 'view_cart_action')} →
+                  <button type="button" onClick={() => setPage(PAGES.CHECKOUT)} className="w-full bg-green-600 text-white font-bold py-2.5 rounded-lg">
+                    {t(lang, 'checkout_btn')} →
                   </button>
                 </div>
               )}
@@ -648,8 +689,15 @@ export default function App() {
                     <p className="text-xs text-indigo-800">
                       Your browser will ask permission before sharing your current coordinates with Farmfura admin.
                     </p>
+                    <input
+                      type="text"
+                      value={liveLocationName}
+                      onChange={(e) => setLiveLocationName(e.target.value)}
+                      placeholder="Your Name for Address"
+                      className="w-full p-2 border border-indigo-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
                     <button type="button" onClick={pinLiveLocation} className="bg-indigo-600 text-white font-bold py-2 px-4 rounded-md text-sm">
-                      Allow and Share My Location
+                      Pin My Live Location
                     </button>
                     <p className="text-xs text-indigo-800 italic">{liveLocationText}</p>
                   </div>
@@ -679,6 +727,20 @@ export default function App() {
                   </div>
                   <div>
                     <h2 className="text-xl font-semibold mb-4">{t(lang, 'delivery_slot')}</h2>
+                    <div className="mb-4">
+                      <label htmlFor="delivery-date" className="block text-sm font-medium text-gray-700 mb-1">
+                        {t(lang, 'delivery_date_label')}
+                      </label>
+                      <input
+                        id="delivery-date"
+                        type="date"
+                        value={deliveryDate}
+                        min={today}
+                        onChange={(e) => setDeliveryDate(e.target.value)}
+                        className="w-full p-3 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
+                        required
+                      />
+                    </div>
                     <div className="flex flex-wrap gap-4">
                       {['morning', 'afternoon', 'evening'].map((slot) => (
                         <label key={slot} className="flex items-center p-3 border rounded-md cursor-pointer has-[:checked]:bg-green-100">
@@ -696,6 +758,42 @@ export default function App() {
                         {t(lang, `payment_${pm}`)}
                       </label>
                     ))}
+                    {paymentMethod === 'upi' && (
+                      <input
+                        type="text"
+                        value={paymentDetails.upiId}
+                        onChange={(e) => setPaymentDetails((details) => ({ ...details, upiId: e.target.value }))}
+                        placeholder={t(lang, 'payment_upi_placeholder')}
+                        className="w-full p-3 border rounded-md"
+                      />
+                    )}
+                    {paymentMethod === 'card' && (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={paymentDetails.cardNumber}
+                          onChange={(e) => setPaymentDetails((details) => ({ ...details, cardNumber: e.target.value }))}
+                          placeholder={t(lang, 'payment_card_number_placeholder')}
+                          className="w-full p-3 border rounded-md"
+                        />
+                        <div className="grid grid-cols-2 gap-4">
+                          <input
+                            type="text"
+                            value={paymentDetails.cardExpiry}
+                            onChange={(e) => setPaymentDetails((details) => ({ ...details, cardExpiry: e.target.value }))}
+                            placeholder={t(lang, 'payment_card_expiry_placeholder')}
+                            className="w-full p-3 border rounded-md"
+                          />
+                          <input
+                            type="text"
+                            value={paymentDetails.cardCvv}
+                            onChange={(e) => setPaymentDetails((details) => ({ ...details, cardCvv: e.target.value }))}
+                            placeholder={t(lang, 'payment_card_cvv_placeholder')}
+                            className="w-full p-3 border rounded-md"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="bg-white p-6 rounded-lg shadow-md">

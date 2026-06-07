@@ -12,7 +12,7 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { items, addressId, deliverySlot, paymentMethod, liveLocation } = req.body;
+  const { items, addressId, deliveryDate, deliverySlot, paymentMethod, paymentDetails, liveLocation } = req.body;
   if (!items?.length) {
     return res.status(400).json({ error: 'Cart is empty.' });
   }
@@ -46,6 +46,14 @@ router.post('/', (req, res) => {
   const subtotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const total = subtotal + deliveryFee;
   const orderId = `#FF${Date.now().toString().slice(-4)}`;
+  const safePaymentDetails = paymentMethod === 'upi'
+    ? { upiId: String(paymentDetails?.upiId || '').trim() }
+    : paymentMethod === 'card'
+      ? {
+          cardLast4: String(paymentDetails?.cardLast4 || paymentDetails?.cardNumber || '').replace(/\D/g, '').slice(-4),
+          cardExpiry: String(paymentDetails?.cardExpiry || '').trim(),
+        }
+      : {};
 
   const order = {
     id: orderId,
@@ -57,8 +65,10 @@ router.post('/', (req, res) => {
     deliveryFee,
     total,
     status: 'Pending',
+    deliveryDate: deliveryDate || null,
     deliverySlot: deliverySlot || 'morning',
     paymentMethod: paymentMethod || 'cod',
+    paymentDetails: safePaymentDetails,
     address: address || liveLocation,
   };
 

@@ -1,0 +1,22 @@
+{
+  "name": "farmfura",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "postinstall": "npm run install:all"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
+"dependencies": {
+  "express": "^4.17.1",
+  "mongoose": "^5.9.7",
+  "body-parser": "^1.19.0"
+}

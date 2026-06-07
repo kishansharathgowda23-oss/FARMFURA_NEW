@@ -40,6 +40,14 @@ const api = {
     });
     return parseResponse(res);
   },
+  patchJson: async (path, body) => {
+    const res = await fetch(`/api/admin${path}`, {
+      method: 'PATCH',
+      headers: authenticatedHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    return parseResponse(res);
+  },
   delete: async (path) => {
     const res = await fetch(`/api/admin${path}`, {
       method: 'DELETE',
@@ -50,6 +58,11 @@ const api = {
 };
 
 const getElement = (id) => document.getElementById(id);
+const escapeAttr = (value = '') => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/"/g, '&quot;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
 const showToast = (message, isError = false) => {
   const toast = getElement('toast-message');
   toast.textContent = message;
@@ -87,8 +100,10 @@ const navigateTo = async (pageId) => {
 window.renderDashboardPage = async () => {
   try {
     const summary = await api.get('/summary');
+    getElement('kpi-total-orders').textContent = summary.totalOrders || 0;
     getElement('kpi-pending-orders').textContent = summary.pendingOrdersCount;
     getElement('kpi-total-products').textContent = summary.totalProducts;
+    getElement('kpi-total-revenue').textContent = `₹${Number(summary.totalRevenue || 0).toFixed(2)}`;
   } catch (error) {
     showToast(error.message, true);
   }
@@ -108,12 +123,21 @@ window.renderOrdersPage = async () => {
       const items = Array.isArray(order.items)
         ? order.items.map((item) => `${item.name} x${item.quantity}`).join(', ')
         : 'N/A';
+      const deliveryDate = order.deliveryDate || 'Not selected';
+      const paymentLabel = order.paymentMethod
+        ? order.paymentMethod.toUpperCase()
+        : 'COD';
+      const statusOptions = ['Pending', 'Accepted', 'Packed', 'Out For Delivery', 'Delivered', 'Cancelled']
+        .map((status) => `<option value="${status}" ${order.status === status ? 'selected' : ''}>${status}</option>`)
+        .join('');
       const row = document.createElement('tr');
       row.innerHTML = `
         <td class="font-mono text-sm text-green-700 font-semibold">${order.id}</td>
         <td>
           <div class="text-sm font-semibold text-gray-900">${order.customer || 'Guest'}</div>
           <div class="text-xs text-gray-500">${order.address?.address || 'No address'} ${order.address?.city || ''}</div>
+          <div class="text-xs text-gray-500 mt-1">Delivery: ${deliveryDate}, ${order.deliverySlot || 'morning'}</div>
+          <div class="text-xs text-gray-500">Payment: ${paymentLabel}</div>
         </td>
         <td class="font-bold">₹${Number(order.total).toFixed(2)}</td>
         <td class="max-w-xs truncate text-sm text-gray-600" title="${items}">${items}</td>
@@ -121,18 +145,25 @@ window.renderOrdersPage = async () => {
           <span class="px-2.5 py-1 text-xs font-semibold rounded-full ${order.status === 'Dispatched' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${order.status}</span>
         </td>
         <td>
-          ${order.status === 'Pending' ? `<button data-id="${order.id}" class="dispatch-order-btn bg-green-600 hover:bg-green-700 text-white font-bold py-1 px-3 rounded text-xs transition">Dispatch</button>` : '<span class="text-gray-400 text-xs italic">Dispatched</span>'}
+          <div class="flex flex-col sm:flex-row gap-2">
+            <select data-id="${order.id}" class="order-status-select p-1.5 border rounded text-xs bg-white">
+              ${statusOptions}
+            </select>
+            <button data-id="${order.id}" class="save-status-btn bg-green-600 hover:bg-green-700 text-white font-bold py-1 px-3 rounded text-xs transition">Save</button>
+          </div>
         </td>
       `;
       tableBody.appendChild(row);
     });
 
-    tableBody.querySelectorAll('.dispatch-order-btn').forEach((button) => {
+    tableBody.querySelectorAll('.save-status-btn').forEach((button) => {
       button.addEventListener('click', async () => {
+        const status = tableBody.querySelector(`.order-status-select[data-id="${CSS.escape(button.dataset.id)}"]`)?.value;
         try {
-          await api.patch(`/orders/${button.dataset.id}/dispatch`);
-          showToast(`Order ${button.dataset.id} dispatched.`);
+          await api.patchJson(`/orders/${button.dataset.id}/status`, { status });
+          showToast(`Order ${button.dataset.id} updated.`);
           renderOrdersPage();
+          renderDashboardPage();
         } catch (error) {
           showToast(error.message, true);
         }
@@ -162,13 +193,23 @@ window.renderPriceUpdatePage = async () => {
 
     const filteredProducts = products.filter((product) => product.name.toLowerCase().includes(query));
     if (!filteredProducts.length) {
-      tableBody.innerHTML = `<tr><td colspan="4" class="text-center text-gray-500 py-8">No products match your search.</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="5" class="text-center text-gray-500 py-8">No products match your search.</td></tr>`;
       return;
     }
 
     filteredProducts.forEach((product) => {
       const row = document.createElement('tr');
+      const imageSrc = product.image || 'https://placehold.co/96x96/e5e7eb/4b5563?text=Veg';
       row.innerHTML = `
+        <td>
+          <img
+            src="${escapeAttr(imageSrc)}"
+            alt="${escapeAttr(product.name)}"
+            class="h-14 w-14 rounded-md object-cover border border-gray-200 bg-gray-100"
+            loading="lazy"
+            onerror="this.onerror=null;this.src='https://placehold.co/96x96/e5e7eb/4b5563?text=Veg';"
+          />
+        </td>
         <td class="font-semibold text-gray-800">${product.name}</td>
         <td class="text-gray-500 text-sm capitalize">${product.unit}</td>
         <td>
@@ -288,6 +329,29 @@ const initAdminLogin = () => {
   }
 };
 
+window.exportOrders = async () => {
+  try {
+    const res = await fetch('/api/admin/orders/export', {
+      headers: authenticatedHeaders(),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Export failed.');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'farmfura-orders.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    showToast(error.message, true);
+  }
+};
+
 const startPeriodicRefresh = () => {
   setInterval(() => {
     const activePage = document.querySelector('.page.active')?.id;
@@ -371,6 +435,10 @@ getElement('admin-logout-btn').addEventListener('click', () => {
   window.location.reload();
 });
 getElement('clear-orders-btn').addEventListener('click', () => window.clearCompletedOrders());
+getElement('export-orders-btn').addEventListener('click', (event) => {
+  event.preventDefault();
+  window.exportOrders();
+});
 getElement('price-search').addEventListener('input', () => renderPriceUpdatePage());
 
 // Handle add vegetable form

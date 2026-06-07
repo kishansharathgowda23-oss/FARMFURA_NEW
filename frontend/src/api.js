@@ -19,6 +19,8 @@ export const api = {
   sendOtp: (phone) => request('/auth/send-otp', { method: 'POST', body: JSON.stringify({ phone }) }),
   verifyOtp: (phone, otp) =>
     request('/auth/verify-otp', { method: 'POST', body: JSON.stringify({ phone, otp }) }),
+  firebaseLogin: (idToken) =>
+    request('/auth/firebase-login', { method: 'POST', body: JSON.stringify({ idToken }) }),
   getCategories: () => request('/products/categories'),
   getProducts: (category = 'all', search = '') => {
     const params = new URLSearchParams();

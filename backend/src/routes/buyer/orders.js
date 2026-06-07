@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { products } from '../../constants/products.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import { getDb, getUser, updateDb } from '../../config/db.js';
+import { isMongoEnabled } from '../../config/mongo.js';
+import Order from '../../models/Order.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -49,8 +51,8 @@ function getPricedItems(db, items) {
   return pricedItems;
 }
 
-router.post('/', (req, res) => {
-  const { items, addressId, deliverySlot, paymentMethod, liveLocation } = req.body;
+router.post('/', async (req, res) => {
+  const { items, addressId, deliveryDate, deliverySlot, paymentMethod, paymentDetails, liveLocation } = req.body;
   if (!items?.length) {
     return res.status(400).json({ error: 'Cart is empty.' });
   }
@@ -70,6 +72,14 @@ router.post('/', (req, res) => {
   const subtotal = pricedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const total = subtotal + deliveryFee;
   const orderId = `#FF${Date.now().toString().slice(-4)}`;
+  const safePaymentDetails = paymentMethod === 'upi'
+    ? { upiId: String(paymentDetails?.upiId || '').trim() }
+    : paymentMethod === 'card'
+      ? {
+          cardLast4: String(paymentDetails?.cardLast4 || paymentDetails?.cardNumber || '').replace(/\D/g, '').slice(-4),
+          cardExpiry: String(paymentDetails?.cardExpiry || '').trim(),
+        }
+      : {};
 
   const order = {
     id: orderId,
@@ -81,8 +91,10 @@ router.post('/', (req, res) => {
     deliveryFee,
     total,
     status: 'Pending',
+    deliveryDate: deliveryDate || null,
     deliverySlot: deliverySlot || 'morning',
     paymentMethod: paymentMethod || 'cod',
+    paymentDetails: safePaymentDetails,
     address: address || liveLocation,
   };
 
@@ -90,6 +102,38 @@ router.post('/', (req, res) => {
     db.orders.unshift(order);
     db.pendingOrders.unshift({ ...order });
   });
+
+  if (isMongoEnabled()) {
+    try {
+      await Order.create({
+        legacyId: order.id,
+        buyerId: req.user.phone,
+        phone: order.phone,
+        customer: order.customer,
+        items: order.items.map((item) => ({
+          legacyId: item.id,
+          name: item.name,
+          names: item.names,
+          unit: item.unit,
+          image: item.image,
+          price: item.price,
+          quantity: item.quantity,
+        })),
+        subtotal: order.subtotal,
+        deliveryFee: order.deliveryFee,
+        total: order.total,
+        address: order.address,
+        deliveryDate: order.deliveryDate,
+        deliverySlot: order.deliverySlot,
+        paymentMethod: order.paymentMethod,
+        paymentDetails: order.paymentDetails,
+        status: order.status,
+        createdAt: new Date(order.timestamp),
+      });
+    } catch (error) {
+      console.error('MongoDB order mirror failed:', error.message);
+    }
+  }
 
   res.status(201).json({
     order,

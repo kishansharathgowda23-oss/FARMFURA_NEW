@@ -1,84 +1,151 @@
 # Farmfura
 
-Fresh vegetable delivery app — buyer storefront with phone OTP login, multilingual UI (English, Kannada, Hindi), cart, checkout, and live delivery tracking.
+Fresh vegetable delivery app with buyer storefront, Firebase-ready phone OTP login, multilingual UI, cart, checkout, MongoDB-ready backend models, admin pricing, admin order status management, Excel export, and live-location address capture.
 
-Built from the original `farmfura_code.txt` prototype as a full-stack app:
+## Project Layout
 
-- **Frontend**: React + Vite + Tailwind CSS (`frontend/`)
-- **Backend**: Node.js + Express REST API (`backend/`)
-
-## Quick start
-
-### 1. Backend (port 3001)
-
-```bash
-cd backend
-npm install
-npm run dev
+```text
+Farmfura_NEW/
+  package.json            # Root deploy scripts
+  Procfile                # Server host start command
+  .env.example            # Production environment template
+  frontend/               # React + Vite buyer app
+  backend/                # Express API + admin panel
 ```
 
-### 2. Frontend (port 5173)
+In production, one Express server serves:
 
-In a second terminal:
+- Buyer app: `/`
+- Admin panel: `/admin`
+- API: `/api/...`
+
+## Local Development
+
+Install dependencies:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+npm run install:all
 ```
 
-Open http://localhost:5173
-
-### 3. Admin panel
-
-After starting the backend, open:
+Start backend:
 
 ```bash
+npm run dev:backend
+```
+
+Start frontend in another terminal:
+
+```bash
+npm run dev:frontend
+```
+
+Open:
+
+```text
+http://localhost:5173
+```
+
+Admin panel during development:
+
+```text
 http://localhost:3001/admin
 ```
 
-Admin login:
-- Enter the registered 10-digit admin mobile number
-- Verify with the generated 6-digit OTP
-- Until an SMS provider is configured, the OTP appears in the backend console
+## Server Deployment
 
-Open the admin panel to manage buyer-facing product prices and dispatch customer orders.
+From the project root on your server:
 
-## Admin pricing
+```bash
+npm install
+npm run build
+npm start
+```
 
-Products are **not visible** to buyers until the admin sets a price for them.
+The server will run on:
 
-1. Open admin panel at `http://localhost:3001/admin`
-2. Log in using the registered admin mobile number and 6-digit OTP
-3. Go to **"Price"** tab
-4. Search for vegetables and set daily buyer prices
-5. Products will immediately appear in the buyer app with the set prices
+```text
+http://your-server-ip:3001
+```
 
-## API overview
+If your hosting platform provides a `PORT` environment variable, the backend uses it automatically.
 
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| POST | `/api/auth/send-otp` | No | Generate an OTP |
-| POST | `/api/auth/verify-otp` | No | Login, returns JWT |
-| GET | `/api/products` | No | List products (`?category=&search=`) |
-| GET | `/api/products/categories` | No | Category filters |
-| GET | `/api/me` | Yes | Current user profile |
-| GET/POST | `/api/addresses` | Yes | Saved addresses |
-| GET/POST | `/api/orders` | Yes | Order history / place order |
+## Hosting Settings
 
-Data is persisted in `backend/data/db.json`.
+Use these settings for hosts like Render/Railway or a Node server:
 
-## Features (from prototype)
+```text
+Build command: npm install && npm run build
+Start command: npm start
+```
 
-- Product catalog with categories and search (including voice search in supported browsers)
-- Cart with kg/bundle/piece quantity rules
-- Checkout: addresses, GPS pin, delivery slots, COD/UPI/card
-- Order placement routed directly to the admin
-- Profile and order history
+Set environment variables:
 
-## Production notes
+```text
+JWT_SECRET=your-long-random-secret
+ADMIN_PHONE_PEPPER=your-admin-phone-pepper
+ADMIN_PHONE_HASH=your-admin-phone-hash
+MONGO_URI=mongodb+srv://username:password@cluster.mongodb.net/farmfura
+MONGO_DB_NAME=farmfura
+FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"your-project-id"}
+```
 
-- Set `JWT_SECRET` environment variable on the backend
-- Set `ADMIN_PHONE_HASH` and `ADMIN_PHONE_PEPPER` in production
-- Connect generated buyer and admin OTPs to an SMS provider in the authentication routes
-- Use PostgreSQL or MongoDB instead of `db.json` for scale
+For frontend Firebase OTP, copy `frontend/.env.example` to `frontend/.env` and fill the `VITE_FIREBASE_*` values from Firebase Console.
+
+The admin phone number is checked by hash, not plain text. If Firebase is not configured, the app keeps using the existing backend demo OTP flow and prints OTPs in the backend server console.
+
+## Admin Login
+
+Admins can log in two ways:
+
+- Open `/admin` directly.
+- Or enter the registered admin mobile number in the buyer login. After OTP verification, the app redirects to `/admin`.
+
+## Admin Pricing
+
+Products are not visible to buyers until the admin sets a buyer-facing daily price.
+
+1. Open `/admin`
+2. Log in with the registered admin mobile number
+3. Go to the **Price** tab
+4. Update daily prices using the vegetable image, name, unit, and price fields
+
+## Admin Orders
+
+Admin can:
+
+- View all orders
+- Update status: `Pending`, `Accepted`, `Packed`, `Out For Delivery`, `Delivered`, `Cancelled`
+- See dashboard cards for total orders, pending orders, products, and revenue
+- Export orders to Excel from the **Orders** page
+
+## Firebase + MongoDB MVP Setup
+
+Firebase handles phone OTP identity:
+
+1. Create a Firebase project
+2. Enable Authentication > Phone provider
+3. Add the web app config to `frontend/.env`
+4. Add Firebase Admin service account JSON to `FIREBASE_SERVICE_ACCOUNT_JSON`
+
+MongoDB handles long-term startup data:
+
+1. Create a MongoDB Atlas cluster
+2. Create a database user
+3. Allow your server IP in Network Access
+4. Set `MONGO_URI`
+
+The repo includes Mongoose models for:
+
+- `users`
+- `products`
+- `orders`
+
+## Data
+
+Development data is stored in:
+
+```text
+backend/data/db.json
+```
+
+For serious production use, move data storage to PostgreSQL or MongoDB and connect OTP delivery to an SMS provider.

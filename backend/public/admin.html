@@ -64,7 +64,11 @@
     <main class="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div id="dashboard-page" class="page active">
         <h2 class="text-2xl font-bold text-gray-800 mb-6">Business Dashboard</h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+          <div class="kpi-card">
+            <div class="value text-gray-800" id="kpi-total-orders">0</div>
+            <div class="label font-semibold">Total Orders</div>
+          </div>
           <div class="kpi-card">
             <div class="value text-green-600" id="kpi-pending-orders">0</div>
             <div class="label font-semibold">Pending Buyer Orders</div>
@@ -72,6 +76,10 @@
           <div class="kpi-card">
             <div class="value text-blue-600" id="kpi-total-products">0</div>
             <div class="label font-semibold">Configured Store Products</div>
+          </div>
+          <div class="kpi-card">
+            <div class="value text-amber-600" id="kpi-total-revenue">₹0</div>
+            <div class="label font-semibold">Total Revenue</div>
           </div>
         </div>
 
@@ -92,6 +100,7 @@
             <p class="text-sm text-gray-500">Approve and dispatch orders from the buyer app.</p>
           </div>
           <button id="clear-orders-btn" class="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 px-4 rounded transition">Clear Dispatched History</button>
+          <a href="/api/admin/orders/export" id="export-orders-btn" class="text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded transition">Export Orders</a>
         </div>
         <div class="bg-white rounded-lg shadow-md overflow-hidden">
           <div class="overflow-x-auto">
@@ -130,6 +139,7 @@
           <table class="data-table w-full">
             <thead>
               <tr>
+                <th>Image</th>
                 <th>Product Name</th>
                 <th>Unit Type</th>
                 <th>Buyer Price (₹)</th>
