@@ -1,10 +1,17 @@
 import admin from 'firebase-admin';
 
 function readServiceAccount() {
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!raw) return null;
+  try {
+    const json = raw.replace(/^['"]|['"]$/g, '');
+    const parsed = JSON.parse(json);
+    if (!parsed?.client_email || !parsed?.private_key) return null;
+    return parsed;
+  } catch {
+    console.warn('FIREBASE_SERVICE_ACCOUNT_JSON is invalid JSON. Firebase Admin is disabled.');
+    return null;
   }
-  return null;
 }
 
 export function getFirebaseAdmin() {

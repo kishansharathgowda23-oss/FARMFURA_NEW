@@ -2,102 +2,289 @@
 
 Fresh vegetable delivery app with buyer storefront, Firebase-ready phone OTP login, multilingual UI, cart, checkout, MongoDB-ready backend models, admin pricing, admin order status management, Excel export, and live-location address capture.
 
-## Project Layout
+## ⚡ Quick Start
+
+### Development Mode
+
+```bash
+# Install dependencies
+npm run install:all
+
+# Terminal 1: Start Backend
+npm run dev:backend
+
+# Terminal 2: Start Frontend
+npm run dev:frontend
+```
+
+Access:
+- Frontend: http://localhost:5173
+- Admin: http://localhost:3001/admin
+- API: http://localhost:3001/api
+
+---
+
+## 📋 Project Layout
 
 ```text
 Farmfura_NEW/
-  package.json            # Root deploy scripts
-  Procfile                # Server host start command
-  .env.example            # Production environment template
-  frontend/               # React + Vite buyer app
-  backend/                # Express API + admin panel
+  .env                        # Local environment config
+  .env.example                # Environment template
+  setup.js                    # Setup helper script
+  DEPLOYMENT_GUIDE.md         # Full deployment guide
+  API_DOCUMENTATION.md        # API reference
+  package.json                # Root deploy scripts
+  Procfile                    # Server host start command
+  frontend/                   # React + Vite buyer app
+  backend/                    # Express API + admin panel
 ```
 
 In production, one Express server serves:
-
 - Buyer app: `/`
 - Admin panel: `/admin`
 - API: `/api/...`
 
-## Local Development
+---
 
-Install dependencies:
+## 🛠️ Setup MongoDB & Firebase
 
-```bash
-npm run install:all
-```
-
-Start backend:
+### Option 1: Quick Setup (Recommended)
 
 ```bash
-npm run dev:backend
+# Run interactive setup
+node setup.js
 ```
 
-Start frontend in another terminal:
+### Option 2: Manual Setup
 
+See **DEPLOYMENT_GUIDE.md** for step-by-step instructions:
+1. [MongoDB Atlas Setup](DEPLOYMENT_GUIDE.md#mongodb-atlas-setup)
+2. [Firebase Admin SDK Setup](DEPLOYMENT_GUIDE.md#firebase-admin-sdk-setup)
+3. [Local Development Setup](DEPLOYMENT_GUIDE.md#local-development-setup)
+
+---
+
+## 🚀 Deploy to Production
+
+### Supported Platforms
+- ✅ **Render.com** (recommended)
+- ✅ **Railway.app**
+- ✅ **Heroku**
+- ✅ **Own VPS (Ubuntu)**
+
+Full deployment guide: [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md#production-deployment)
+
+### Quick Deploy (Render)
+
+1. Push to GitHub
+2. Connect repository to Render
+3. Set environment variables (see `.env.example`)
+4. Deploy (auto-deploys on push)
+
+Environment variables needed:
+```
+JWT_SECRET=<long-random-string>
+ADMIN_PHONE_PEPPER=<secret>
+ADMIN_PHONE_HASH=<hash>
+MONGO_URI=<mongodb-atlas-uri>
+FIREBASE_SERVICE_ACCOUNT_JSON=<json-string>
+```
+
+---
+
+## 📊 Features
+
+### Buyer App
+- ✅ Phone OTP login (Firebase or backend)
+- ✅ Product browsing with categories
+- ✅ Multilingual UI (English, Kannada, Hindi)
+- ✅ Shopping cart
+- ✅ Address management
+- ✅ Live location capture
+- ✅ Order tracking
+- ✅ Payment methods (COD, UPI, Card)
+
+### Admin Panel
+- ✅ Dashboard with statistics
+- ✅ Product pricing management
+- ✅ Order management & status updates
+- ✅ **Excel export** of orders with quantities
+- ✅ Custom vegetable management
+- ✅ Delivery charge settings
+
+### Backend
+- ✅ Express.js API
+- ✅ **MongoDB** for orders (production)
+- ✅ **Firebase** OTP authentication
+- ✅ JWT token-based auth
+- ✅ CORS enabled
+- ✅ Error handling & validation
+
+---
+
+## 📁 Database
+
+### MongoDB
+- Used for orders (production)
+- Collections:
+  - `orders` - Order documents
+  - `users` - User profiles
+  - `products` - Product catalog
+
+### JSON File Storage
+- Fallback when MONGO_URI not set
+- Location: `backend/data/db.json`
+- Good for development/MVP
+
+---
+
+## 📄 Excel Export
+
+### Access Excel Export
+
+**Admin Panel:**
+1. Login to `/admin`
+2. Click **Export Orders**
+3. File downloads as `farmfura-orders-YYYY-MM-DD.xlsx`
+
+**API Endpoint:**
 ```bash
-npm run dev:frontend
+GET /api/admin/orders/export
+Authorization: Bearer <admin-token>
 ```
 
-Open:
+### Excel Columns
+- Order ID
+- Buyer Name
+- Phone
+- Vegetable Name
+- Quantity & Unit
+- Unit Price
+- Line Total
+- Delivery Fee
+- Order Total
+- Payment Method
+- Status
+- Delivery Date
+- Order Date
 
-```text
-http://localhost:5173
-```
+---
 
-Admin panel during development:
+## 🔧 API Reference
 
-```text
-http://localhost:3001/admin
-```
+See **API_DOCUMENTATION.md** for complete API reference:
+- Authentication endpoints
+- Product endpoints
+- Order endpoints
+- Admin endpoints
+- Error responses
+- cURL examples
 
-## Server Deployment
+---
 
-From the project root on your server:
+## 🌐 Environment Variables
 
-```bash
-npm install
-npm run build
-npm start
-```
+### Required for Production
 
-The server will run on:
+```env
+# Server
+PORT=3001
+NODE_ENV=production
 
-```text
-http://your-server-ip:3001
-```
+# Authentication
+JWT_SECRET=<32-char-minimum-random-string>
+ADMIN_PHONE_PEPPER=<secret>
+ADMIN_PHONE_HASH=<sha256-hash>
 
-If your hosting platform provides a `PORT` environment variable, the backend uses it automatically.
-
-## Hosting Settings
-
-Use these settings for hosts like Render/Railway or a Node server:
-
-```text
-Build command: npm install && npm run build
-Start command: npm start
-```
-
-Set environment variables:
-
-```text
-JWT_SECRET=your-long-random-secret
-ADMIN_PHONE_PEPPER=your-admin-phone-pepper
-ADMIN_PHONE_HASH=your-admin-phone-hash
-MONGO_URI=mongodb+srv://username:password@cluster.mongodb.net/farmfura
+# MongoDB
+MONGO_URI=<mongodb-atlas-connection-string>
 MONGO_DB_NAME=farmfura
-FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"your-project-id"}
+
+# Firebase (Optional but recommended)
+FIREBASE_SERVICE_ACCOUNT_JSON=<json-blob>
 ```
 
-For frontend Firebase OTP, copy `frontend/.env.example` to `frontend/.env` and fill the `VITE_FIREBASE_*` values from Firebase Console.
+For detailed setup: [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)
 
-The admin phone number is checked by hash, not plain text. If Firebase is not configured, the app keeps using the existing backend demo OTP flow and prints OTPs in the backend server console.
+---
 
-## Admin Login
+## 📱 Testing
 
-Admins can log in two ways:
+### Test OTP Flow
+```bash
+# Send OTP
+curl -X POST http://localhost:3001/api/auth/send-otp \
+  -H "Content-Type: application/json" \
+  -d '{"phone":"9876543210"}'
 
-- Open `/admin` directly.
+# Check console for OTP, then verify
+curl -X POST http://localhost:3001/api/auth/verify-otp \
+  -H "Content-Type: application/json" \
+  -d '{"phone":"9876543210","otp":"123456"}'
+```
+
+### Test Orders
+1. Login as buyer
+2. Add products to cart
+3. Create order
+4. Check MongoDB (if enabled)
+5. Export to Excel from admin panel
+
+---
+
+## 🐛 Troubleshooting
+
+### MongoDB Connection Failed
+- Verify connection string is correct
+- Check IP is whitelisted in MongoDB Atlas
+- Ensure credentials are URL-encoded
+
+### Firebase Not Working
+- Verify service account JSON is valid
+- Check Firebase project exists
+- Ensure OTP is enabled in Firebase
+
+### Port Already in Use
+```bash
+# Kill process on port 3001
+lsof -ti:3001 | xargs kill -9
+```
+
+For more help: [DEPLOYMENT_GUIDE.md#troubleshooting](DEPLOYMENT_GUIDE.md#troubleshooting)
+
+---
+
+## 📖 Documentation
+
+- [**DEPLOYMENT_GUIDE.md**](DEPLOYMENT_GUIDE.md) - Complete setup & deployment
+- [**API_DOCUMENTATION.md**](API_DOCUMENTATION.md) - API reference
+- [**BACKEND_STRUCTURE.md**](BACKEND_STRUCTURE.md) - Backend architecture
+
+---
+
+## 🔒 Security Notes
+
+1. **Change JWT_SECRET** - Generate unique secret for production
+2. **Change ADMIN_PHONE_PEPPER** - Use custom pepper
+3. **Use strong admin phone hash** - Run setup.js to generate
+4. **HTTPS only** - Use reverse proxy (Nginx) for self-hosted
+5. **MongoDB credentials** - Use read-only where possible
+6. **Firebase service account** - Keep JSON file private
+
+---
+
+## 📞 Support & Contribution
+
+For issues:
+1. Check [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md#troubleshooting)
+2. Review API documentation
+3. Check backend logs in development
+
+---
+
+## 📄 License
+
+Private project - All rights reserved
 - Or enter the registered admin mobile number in the buyer login. After OTP verification, the app redirects to `/admin`.
 
 ## Admin Pricing

@@ -1,8 +1,19 @@
+import dotenv from 'dotenv';
 import cors from 'cors';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import dns from 'dns';
+
+dotenv.config();
+
+try {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+} catch (dnsError) {
+  console.warn('Could not set public DNS servers, relying on system defaults:', dnsError.message);
+}
+
 import { setupRoutes } from './routes/index.js';
 import { authMiddleware } from './middleware/auth.js';
 import { getUser } from './config/db.js';
@@ -58,7 +69,15 @@ app.get(/^\/(?!api\/).*/, (_req, res) => {
 connectMongo().catch((error) => {
   console.error('MongoDB connection failed:', error.message);
 }).finally(() => {
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Farmfura API running at http://localhost:${PORT}`);
+  });
+  server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(`Port ${PORT} is already in use. Stop the other Farmfura process or set PORT to a different value.`);
+      process.exit(1);
+    }
+    console.error('Server failed to start:', error.message);
+    process.exit(1);
   });
 });

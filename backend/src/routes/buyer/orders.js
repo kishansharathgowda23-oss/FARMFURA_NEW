@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { products } from '../../constants/products.js';
+import { products, resolveProductImage } from '../../constants/products.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import { getDb, getUser, updateDb } from '../../config/db.js';
 import { isMongoEnabled } from '../../config/mongo.js';
 import Order from '../../models/Order.js';
+import { getProductPrice, isProductDisplayed } from '../../utils/productDisplay.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -26,12 +27,12 @@ function getPricedItems(db, items) {
 
   const pricedItems = Array.from(quantitiesById, ([productId, quantity]) => {
     const product = catalog.find((entry) => entry.id === productId);
-    const price = db.productOverrides?.[productId];
+    const price = getProductPrice(db, productId);
     const minimum = ['bundle', 'piece', 'pack'].includes(product?.unit) ? 1 : 0.25;
     const validStep = product?.unit === 'kg'
       ? Math.abs(quantity * 4 - Math.round(quantity * 4)) < 0.000001
       : Number.isInteger(quantity);
-    if (!product || price == null || !Number.isFinite(quantity) || quantity < minimum || !validStep) {
+    if (!product || price == null || !isProductDisplayed(db, productId) || !Number.isFinite(quantity) || quantity < minimum || !validStep) {
       return null;
     }
     return {
@@ -39,7 +40,7 @@ function getPricedItems(db, items) {
       name: product.name,
       names: product.names,
       unit: product.unit,
-      image: product.image,
+      image: resolveProductImage(product),
       price: Number(price),
       quantity,
     };

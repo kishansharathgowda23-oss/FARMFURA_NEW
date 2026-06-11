@@ -55,6 +55,14 @@ const api = {
     });
     return parseResponse(res);
   },
+  post: async (path, body) => {
+    const res = await fetch(`/api/admin${path}`, {
+      method: 'POST',
+      headers: authenticatedHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+    return parseResponse(res);
+  },
 };
 
 const getElement = (id) => document.getElementById(id);
@@ -63,6 +71,21 @@ const escapeAttr = (value = '') => String(value)
   .replace(/"/g, '&quot;')
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;');
+const productPlaceholder = (name = 'Veg') => {
+  const label = String(name).replace(/[<>&"']/g, '').slice(0, 22);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" fill="#e8f5e9"/><circle cx="48" cy="34" r="16" fill="#bbf7d0"/><text x="48" y="72" fill="#166534" font-family="Arial,sans-serif" font-size="10" font-weight="700" text-anchor="middle">${label}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+};
+
+const productImageSrc = (product) => {
+  const image = String(product?.image || '').trim();
+  if (image && image.startsWith('/images/')) return image;
+  if (image && !image.includes('kishansharathgowda23-oss/farmfura-images') && !image.startsWith('data:image/')) {
+    return image;
+  }
+  return productPlaceholder(product?.name || 'Veg');
+};
+
 const showToast = (message, isError = false) => {
   const toast = getElement('toast-message');
   toast.textContent = message;
@@ -193,21 +216,25 @@ window.renderPriceUpdatePage = async () => {
 
     const filteredProducts = products.filter((product) => product.name.toLowerCase().includes(query));
     if (!filteredProducts.length) {
-      tableBody.innerHTML = `<tr><td colspan="5" class="text-center text-gray-500 py-8">No products match your search.</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-gray-500 py-8">No products match your search.</td></tr>`;
       return;
     }
 
     filteredProducts.forEach((product) => {
       const row = document.createElement('tr');
-      const imageSrc = product.image || 'https://placehold.co/96x96/e5e7eb/4b5563?text=Veg';
+      const imageSrc = productImageSrc(product);
+      const fallbackSrc = productPlaceholder(product.name);
+      const isDisplayed = Boolean(product.displayed);
+      const hasPrice = product.price != null && product.price > 0;
+      row.className = isDisplayed ? 'bg-green-50/60' : '';
       row.innerHTML = `
         <td>
           <img
             src="${escapeAttr(imageSrc)}"
             alt="${escapeAttr(product.name)}"
-            class="h-14 w-14 rounded-md object-cover border border-gray-200 bg-gray-100"
+            class="h-14 w-14 rounded-md object-cover border border-gray-200 bg-green-50"
             loading="lazy"
-            onerror="this.onerror=null;this.src='https://placehold.co/96x96/e5e7eb/4b5563?text=Veg';"
+            data-fallback="${escapeAttr(fallbackSrc)}"
           />
         </td>
         <td class="font-semibold text-gray-800">${product.name}</td>
@@ -215,7 +242,22 @@ window.renderPriceUpdatePage = async () => {
         <td>
           <div class="flex items-center gap-1.5">
             <span class="text-gray-600 font-bold">₹</span>
-            <input type="number" step="0.5" min="0" value="${product.price}" class="w-24 p-1.5 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-green-500 text-center font-bold text-green-700" id="input-price-${product.id}" />
+            <input type="number" step="0.5" min="0" value="${product.price ?? ''}" placeholder="0" class="w-24 p-1.5 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-green-500 text-center font-bold text-green-700" id="input-price-${product.id}" />
+          </div>
+        </td>
+        <td>
+          <div class="flex flex-col items-start gap-2">
+            <span class="text-xs font-semibold px-2 py-1 rounded-full ${isDisplayed ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}">
+              ${isDisplayed ? 'Visible to buyers' : 'Hidden from buyers'}
+            </span>
+            <button
+              data-id="${product.id}"
+              data-displayed="${isDisplayed ? '1' : '0'}"
+              class="toggle-display-btn ${isDisplayed ? 'bg-gray-600 hover:bg-gray-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-xs font-bold py-2 px-4 rounded-md transition disabled:opacity-40"
+              ${!hasPrice && !isDisplayed ? 'disabled' : ''}
+            >
+              ${isDisplayed ? 'Hide' : 'Display'}
+            </button>
           </div>
         </td>
         <td>
@@ -223,6 +265,28 @@ window.renderPriceUpdatePage = async () => {
         </td>
       `;
       tableBody.appendChild(row);
+    });
+
+    tableBody.querySelectorAll('img[data-fallback]').forEach((img) => {
+      img.addEventListener('error', () => {
+        img.onerror = null;
+        img.src = img.dataset.fallback;
+      });
+    });
+
+    tableBody.querySelectorAll('.toggle-display-btn').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const productId = button.dataset.id;
+        const nextDisplayed = button.dataset.displayed !== '1';
+        try {
+          await api.patchJson(`/products/${productId}/display`, { displayed: nextDisplayed });
+          const productName = filteredProducts.find((entry) => String(entry.id) === productId)?.name || productId;
+          showToast(nextDisplayed ? `${productName} is now visible to buyers.` : `${productName} hidden from buyers.`);
+          renderPriceUpdatePage();
+        } catch (error) {
+          showToast(error.message, true);
+        }
+      });
     });
 
     tableBody.querySelectorAll('.save-price-btn').forEach((button) => {
@@ -282,7 +346,7 @@ const initAdminLogin = () => {
       otpStep.classList.remove('hidden');
       otpInput.value = '';
       otpInput.focus();
-      showToast(data.message);
+      showToast(data.otp ? `Admin OTP: ${data.otp}` : data.message);
     } catch (error) {
       showToast(error.message, true);
     }
@@ -299,7 +363,9 @@ const initAdminLogin = () => {
       const data = await parseResponse(res);
       sessionStorage.setItem('farmfura_admin_token', data.token);
       getElement('admin-login-wrapper').style.display = 'none';
-      getElement('admin-panel').style.display = 'block';
+      const adminPanel = getElement('admin-panel');
+      adminPanel.classList.remove('hidden');
+      adminPanel.style.display = 'block';
       renderDashboardPage();
       startPeriodicRefresh();
     } catch (error) {
@@ -318,13 +384,17 @@ const initAdminLogin = () => {
   if (getAdminToken()) {
     api.get('/summary').then(() => {
       getElement('admin-login-wrapper').style.display = 'none';
-      getElement('admin-panel').style.display = 'block';
+      const adminPanel = getElement('admin-panel');
+      adminPanel.classList.remove('hidden');
+      adminPanel.style.display = 'block';
       renderDashboardPage();
       startPeriodicRefresh();
     }).catch(() => {
       sessionStorage.removeItem('farmfura_admin_token');
       getElement('admin-login-wrapper').style.display = 'flex';
-      getElement('admin-panel').style.display = 'none';
+      const adminPanel = getElement('admin-panel');
+      adminPanel.classList.add('hidden');
+      adminPanel.style.display = 'none';
     });
   }
 };
@@ -375,14 +445,21 @@ window.renderVegetablesPage = async () => {
 
     customVegetables.forEach((veg) => {
       const item = document.createElement('div');
-      item.className = 'flex items-center justify-between p-3 bg-gray-50 rounded border border-gray-200';
+      const imageSrc = productImageSrc(veg);
+      item.className = 'flex items-center gap-3 p-3 bg-gray-50 rounded border border-gray-200';
       item.innerHTML = `
-        <div class="flex-1">
+        <img src="${escapeAttr(imageSrc)}" alt="${escapeAttr(veg.name)}" class="h-12 w-12 rounded-md object-cover border border-gray-200 bg-green-50 flex-shrink-0" loading="lazy" />
+        <div class="flex-1 min-w-0">
           <div class="font-semibold text-gray-800">${veg.name}</div>
           <div class="text-xs text-gray-500">${veg.names?.kn} / ${veg.names?.hi} • ${veg.unit}</div>
         </div>
-        <button data-veg-id="${veg.id}" class="delete-veg-btn bg-red-500 hover:bg-red-600 text-white text-xs font-bold py-1 px-2 rounded transition">Delete</button>
+        <button data-veg-id="${veg.id}" class="delete-veg-btn bg-red-500 hover:bg-red-600 text-white text-xs font-bold py-1 px-2 rounded transition flex-shrink-0">Delete</button>
       `;
+      const thumb = item.querySelector('img');
+      thumb.addEventListener('error', () => {
+        thumb.onerror = null;
+        thumb.src = productPlaceholder(veg.name);
+      });
       list.appendChild(item);
     });
 
@@ -471,16 +548,6 @@ getElement('add-vegetable-form').addEventListener('submit', async (e) => {
     showToast(error.message, true);
   }
 });
-
-// Add post method to api object
-api.post = async (path, body) => {
-  const res = await fetch(`/api/admin${path}`, {
-    method: 'POST',
-    headers: authenticatedHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(body),
-  });
-  return parseResponse(res);
-};
 
 initAdminLogin();
 

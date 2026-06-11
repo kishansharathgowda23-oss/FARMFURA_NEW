@@ -3,9 +3,11 @@ import crypto from 'crypto';
 import ExcelJS from 'exceljs';
 import { getDb, updateDb } from '../config/db.js';
 import { isMongoEnabled } from '../config/mongo.js';
-import { products, categories } from '../constants/products.js';
+import { products, categories, resolveProductImage } from '../constants/products.js';
 import { adminAuthMiddleware, signAdminToken } from '../middleware/auth.js';
 import Order from '../models/Order.js';
+import { ADMIN_OTP_SESSION_KEY, adminSendOtpResponse } from '../utils/adminOtp.js';
+import { getProductPrice, isProductDisplayed, withDisplayFlag } from '../utils/productDisplay.js';
 
 const router = Router();
 const ADMIN_PHONE_PEPPER = process.env.ADMIN_PHONE_PEPPER
@@ -31,6 +33,27 @@ function hashesMatch(left, right) {
   return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
+function normalizeOrder(order) {
+  if (!order) return order;
+  if (order.id != null) return order;
+  return {
+    id: order.legacyId,
+    phone: order.phone,
+    customer: order.customer,
+    items: order.items,
+    subtotal: order.subtotal,
+    deliveryFee: order.deliveryFee,
+    total: order.total,
+    status: order.status,
+    deliveryDate: order.deliveryDate,
+    deliverySlot: order.deliverySlot,
+    paymentMethod: order.paymentMethod,
+    paymentDetails: order.paymentDetails,
+    address: order.address,
+    timestamp: order.timestamp ?? (order.createdAt ? new Date(order.createdAt).getTime() : undefined),
+  };
+}
+
 router.post('/auth/send-otp', (req, res) => {
   const phone = String(req.body.phone || '').replace(/\D/g, '');
   const phoneHash = hashPhone(phone);
@@ -38,23 +61,22 @@ router.post('/auth/send-otp', (req, res) => {
     return res.status(403).json({ error: 'This number is not authorized for admin access.' });
   }
 
-  const existingSession = getDb().adminOtpSessions?.[ADMIN_PHONE_HASH];
+  const existingSession = getDb().adminOtpSessions?.[ADMIN_OTP_SESSION_KEY];
   if (existingSession && Date.now() - existingSession.createdAt < 30 * 1000) {
     return res.status(429).json({ error: 'Please wait 30 seconds before requesting another OTP.' });
   }
 
   const otp = String(crypto.randomInt(100000, 1000000));
   updateDb((db) => {
-    db.adminOtpSessions = db.adminOtpSessions || {};
-    db.adminOtpSessions[ADMIN_PHONE_HASH] = {
+    db.adminOtpSessions = { [ADMIN_OTP_SESSION_KEY]: {
       otpHash: hashOtp(otp),
       createdAt: Date.now(),
       attempts: 0,
-    };
+    } };
   });
 
   console.log(`Farmfura admin OTP for registered number: ${otp}`);
-  res.json({ message: 'A 6-digit admin OTP was generated. Check the backend console.' });
+  res.json(adminSendOtpResponse(otp));
 });
 
 router.post('/auth/verify-otp', (req, res) => {
@@ -65,23 +87,29 @@ router.post('/auth/verify-otp', (req, res) => {
     return res.status(403).json({ error: 'This number is not authorized for admin access.' });
   }
 
-  const session = getDb().adminOtpSessions?.[ADMIN_PHONE_HASH];
+  const session = getDb().adminOtpSessions?.[ADMIN_OTP_SESSION_KEY];
   const expired = !session || Date.now() - session.createdAt > ADMIN_OTP_TTL_MS;
   const validOtp = /^\d{6}$/.test(otp)
     && session?.otpHash
     && hashesMatch(hashOtp(otp), session.otpHash);
-  if (expired || !validOtp || session.attempts >= 5) {
+  const tooManyAttempts = (session?.attempts || 0) >= 5;
+  if (expired || !validOtp || tooManyAttempts) {
     updateDb((db) => {
       db.adminOtpSessions = db.adminOtpSessions || {};
-      if (db.adminOtpSessions[ADMIN_PHONE_HASH]) {
-        db.adminOtpSessions[ADMIN_PHONE_HASH].attempts += 1;
+      if (db.adminOtpSessions[ADMIN_OTP_SESSION_KEY]) {
+        db.adminOtpSessions[ADMIN_OTP_SESSION_KEY].attempts = (db.adminOtpSessions[ADMIN_OTP_SESSION_KEY].attempts || 0) + 1;
       }
     });
-    return res.status(400).json({ error: 'Invalid or expired OTP.' });
+    const reason = expired
+      ? 'OTP expired. Request a new OTP.'
+      : tooManyAttempts
+        ? 'Too many failed attempts. Request a new OTP.'
+        : 'Incorrect OTP. Use the latest code shown after sending OTP.';
+    return res.status(400).json({ error: reason });
   }
 
   updateDb((db) => {
-    delete db.adminOtpSessions[ADMIN_PHONE_HASH];
+    delete db.adminOtpSessions[ADMIN_OTP_SESSION_KEY];
   });
   res.json({ token: signAdminToken(ADMIN_PHONE_HASH) });
 });
@@ -98,17 +126,18 @@ router.use(adminAuthMiddleware);
 // Helper function to merge static and custom vegetables
 function getAllVegetables(db) {
   const customVegetables = db.customVegetables || [];
-  const overrides = db.productOverrides || {};
 
-  const staticWithPrices = products.map((product) => ({
+  const staticWithPrices = products.map((product) => withDisplayFlag(db, {
     ...product,
-    price: overrides[product.id],
+    image: resolveProductImage(product),
+    price: getProductPrice(db, product.id),
     isCustom: false,
   }));
 
-  const customWithPrices = customVegetables.map((veg) => ({
+  const customWithPrices = customVegetables.map((veg) => withDisplayFlag(db, {
     ...veg,
-    price: overrides[veg.id],
+    image: resolveProductImage(veg),
+    price: getProductPrice(db, veg.id),
     isCustom: true,
   }));
 
@@ -160,12 +189,55 @@ router.put('/products/:id', (req, res) => {
     db.productOverrides[productId] = price;
   });
 
-  res.json({ id: productId, price });
+  res.json({ id: productId, price, displayed: isProductDisplayed(getDb(), productId) });
 });
 
-router.get('/orders', (_req, res) => {
+router.patch('/products/:id/display', (req, res) => {
+  const productId = Number(req.params.id);
+  const displayed = Boolean(req.body.displayed);
+  if (!productId) {
+    return res.status(400).json({ error: 'Invalid product id.' });
+  }
+
   const db = getDb();
-  res.json(db.pendingOrders || []);
+  const product = [...products, ...(db.customVegetables || [])].find((p) => p.id === productId);
+  if (!product) {
+    return res.status(404).json({ error: 'Product not found.' });
+  }
+
+  const price = getProductPrice(db, productId);
+  if (displayed && (price == null || price <= 0)) {
+    return res.status(400).json({ error: 'Set a valid price before displaying this item to buyers.' });
+  }
+
+  updateDb((currentDb) => {
+    currentDb.productDisplay = currentDb.productDisplay || {};
+    if (displayed) {
+      currentDb.productDisplay[productId] = true;
+      delete currentDb.productDisplay[String(productId)];
+    } else {
+      delete currentDb.productDisplay[productId];
+      delete currentDb.productDisplay[String(productId)];
+    }
+  });
+
+  res.json({ id: productId, displayed });
+});
+
+router.get('/orders', async (_req, res) => {
+  try {
+    if (isMongoEnabled()) {
+      const orders = await Order.find({
+        status: { $nin: ['Delivered', 'Cancelled', 'Dispatched'] },
+      }).sort({ createdAt: -1 }).lean();
+      return res.json(orders.map(normalizeOrder));
+    }
+    const db = getDb();
+    res.json(db.pendingOrders || []);
+  } catch (error) {
+    console.error('Error fetching orders:', error.message);
+    res.status(500).json({ error: 'Failed to fetch orders' });
+  }
 });
 
 router.patch('/orders/:id/dispatch', (req, res) => {
@@ -192,93 +264,144 @@ router.patch('/orders/:id/dispatch', (req, res) => {
   res.json({ success: true });
 });
 
-router.patch('/orders/:id/status', (req, res) => {
+router.patch('/orders/:id/status', async (req, res) => {
   const orderId = req.params.id;
   const status = String(req.body.status || '').trim();
   if (!ORDER_STATUSES.includes(status)) {
     return res.status(400).json({ error: `Status must be one of: ${ORDER_STATUSES.join(', ')}` });
   }
 
-  let updatedOrder = null;
-  updateDb((db) => {
-    db.pendingOrders = db.pendingOrders || [];
-    db.orders = db.orders || [];
+  try {
+    let updatedOrder = null;
+    
+    if (isMongoEnabled()) {
+      updatedOrder = await Order.findOneAndUpdate(
+        { legacyId: orderId },
+        { $set: { status } },
+        { new: true }
+      ).lean();
+      
+      if (!updatedOrder) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
+      updatedOrder = normalizeOrder(updatedOrder);
+    } else {
+      updateDb((db) => {
+        db.pendingOrders = db.pendingOrders || [];
+        db.orders = db.orders || [];
 
-    const pendingOrder = db.pendingOrders.find((order) => order.id === orderId);
-    if (pendingOrder) {
-      pendingOrder.status = status;
-      updatedOrder = pendingOrder;
+        const pendingOrder = db.pendingOrders.find((order) => order.id === orderId);
+        if (pendingOrder) {
+          pendingOrder.status = status;
+          updatedOrder = pendingOrder;
+        }
+
+        const masterOrder = db.orders.find((order) => order.id === orderId);
+        if (masterOrder) {
+          masterOrder.status = status;
+          updatedOrder = masterOrder;
+        }
+
+        if (['Delivered', 'Cancelled', 'Dispatched'].includes(status)) {
+          db.pendingOrders = db.pendingOrders.filter((order) => order.id !== orderId);
+        }
+      });
+
+      if (!updatedOrder) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
     }
-
-    const masterOrder = db.orders.find((order) => order.id === orderId);
-    if (masterOrder) {
-      masterOrder.status = status;
-      updatedOrder = masterOrder;
-    }
-
-    if (['Delivered', 'Cancelled', 'Dispatched'].includes(status)) {
-      db.pendingOrders = db.pendingOrders.filter((order) => order.id !== orderId);
-    }
-  });
-
-  if (!updatedOrder) {
-    return res.status(404).json({ error: 'Order not found.' });
+    
+    return res.json(updatedOrder);
+  } catch (error) {
+    console.error('Error updating order status:', error.message);
+    res.status(500).json({ error: 'Failed to update order status' });
   }
-  if (isMongoEnabled()) {
-    Order.updateOne({ legacyId: orderId }, { $set: { status } }).catch((error) => {
-      console.error('MongoDB order status mirror failed:', error.message);
-    });
-  }
-  return res.json(updatedOrder);
 });
 
 router.get('/orders/export', async (_req, res) => {
-  const orders = isMongoEnabled()
-    ? (await Order.find().sort({ createdAt: -1 }).lean()).map((order) => ({
-        id: order.legacyId,
-        customer: order.customer,
-        phone: order.phone,
-        items: order.items,
-        total: order.total,
-        status: order.status,
-        timestamp: order.createdAt ? new Date(order.createdAt).getTime() : null,
-      }))
-    : getDb().orders || [];
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Orders');
+  try {
+    const orders = isMongoEnabled()
+      ? (await Order.find().sort({ createdAt: -1 }).lean()).map((order) => ({
+          id: order.legacyId,
+          customer: order.customer,
+          phone: order.phone,
+          items: order.items,
+          subtotal: order.subtotal,
+          deliveryFee: order.deliveryFee,
+          total: order.total,
+          status: order.status,
+          paymentMethod: order.paymentMethod,
+          deliveryDate: order.deliveryDate,
+          deliverySlot: order.deliverySlot,
+          timestamp: order.createdAt ? new Date(order.createdAt).getTime() : null,
+        }))
+      : getDb().orders || [];
 
-  sheet.columns = [
-    { header: 'Order ID', key: 'id', width: 16 },
-    { header: 'Buyer Name', key: 'buyerName', width: 24 },
-    { header: 'Phone', key: 'phone', width: 16 },
-    { header: 'Vegetable', key: 'vegetable', width: 28 },
-    { header: 'Quantity', key: 'quantity', width: 14 },
-    { header: 'Total', key: 'total', width: 12 },
-    { header: 'Status', key: 'status', width: 18 },
-    { header: 'Date', key: 'date', width: 24 },
-  ];
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Orders');
 
-  orders.forEach((order) => {
-    const items = Array.isArray(order.items) && order.items.length ? order.items : [{ name: 'N/A', quantity: '' }];
-    items.forEach((item) => {
-      sheet.addRow({
-        id: order.id,
-        buyerName: order.customer || order.address?.name || 'Buyer',
-        phone: order.phone || '',
-        vegetable: item.name || 'N/A',
-        quantity: item.quantity || '',
-        total: Number(order.total || 0),
-        status: order.status || 'Pending',
-        date: order.timestamp ? new Date(order.timestamp).toLocaleString() : '',
+    sheet.columns = [
+      { header: 'Order ID', key: 'id', width: 16 },
+      { header: 'Buyer Name', key: 'buyerName', width: 24 },
+      { header: 'Phone', key: 'phone', width: 16 },
+      { header: 'Vegetable', key: 'vegetable', width: 28 },
+      { header: 'Quantity', key: 'quantity', width: 14 },
+      { header: 'Unit Price', key: 'unitPrice', width: 12 },
+      { header: 'Line Total', key: 'lineTotal', width: 12 },
+      { header: 'Delivery Fee', key: 'deliveryFee', width: 14 },
+      { header: 'Order Total', key: 'total', width: 12 },
+      { header: 'Payment', key: 'paymentMethod', width: 12 },
+      { header: 'Status', key: 'status', width: 18 },
+      { header: 'Delivery Date', key: 'deliveryDate', width: 16 },
+      { header: 'Date', key: 'date', width: 20 },
+    ];
+
+    orders.forEach((order) => {
+      const normalizedOrder = normalizeOrder(order);
+      const items = Array.isArray(normalizedOrder.items) && normalizedOrder.items.length
+        ? normalizedOrder.items
+        : [{ name: 'N/A', quantity: '', price: 0 }];
+
+      items.forEach((item, index) => {
+        const lineTotal = (item.price || 0) * (item.quantity || 0);
+        const isFirstRow = index === 0;
+        sheet.addRow({
+          id: isFirstRow ? normalizedOrder.id : '',
+          buyerName: isFirstRow ? (normalizedOrder.customer || normalizedOrder.address?.name || 'Buyer') : '',
+          phone: isFirstRow ? (normalizedOrder.phone || '') : '',
+          vegetable: item.name || 'N/A',
+          quantity: `${item.quantity || 0} ${item.unit || ''}`.trim(),
+          unitPrice: `₹${(item.price || 0).toFixed(2)}`,
+          lineTotal: `₹${lineTotal.toFixed(2)}`,
+          deliveryFee: isFirstRow ? `₹${(normalizedOrder.deliveryFee || 0).toFixed(2)}` : '',
+          total: isFirstRow ? `₹${(normalizedOrder.total || 0).toFixed(2)}` : '',
+          paymentMethod: isFirstRow ? (normalizedOrder.paymentMethod || 'COD').toUpperCase() : '',
+          status: isFirstRow ? (normalizedOrder.status || 'Pending') : '',
+          deliveryDate: isFirstRow ? (normalizedOrder.deliveryDate || 'TBD') : '',
+          date: isFirstRow ? (normalizedOrder.timestamp ? new Date(normalizedOrder.timestamp).toLocaleString('en-IN') : '') : '',
+        });
       });
     });
-  });
 
-  sheet.getRow(1).font = { bold: true };
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', 'attachment; filename="farmfura-orders.xlsx"');
-  await workbook.xlsx.write(res);
-  res.end();
+    // Format header row
+    sheet.getRow(1).font = { bold: true, size: 12 };
+    sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD3D3D3' } };
+    sheet.getRow(1).alignment = { horizontal: 'center', vertical: 'center' };
+
+    // Auto-adjust column widths
+    sheet.columns.forEach(column => {
+      column.width = Math.min(column.width || 15, 30);
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="farmfura-orders-${new Date().toISOString().split('T')[0]}.xlsx"`);
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error('Error exporting orders:', error.message);
+    res.status(500).json({ error: 'Failed to export orders' });
+  }
 });
 
 router.delete('/orders/dispatched', (_req, res) => {
@@ -352,9 +475,10 @@ router.delete('/vegetables/:id', (req, res) => {
   updateDb((db) => {
     db.customVegetables.splice(vegetableIndex, 1);
     // Also remove price override if exists
-    if (db.productOverrides && db.productOverrides[vegId]) {
-      delete db.productOverrides[vegId];
-    }
+    if (db.productOverrides?.[vegId] != null) delete db.productOverrides[vegId];
+    if (db.productOverrides?.[String(vegId)] != null) delete db.productOverrides[String(vegId)];
+    if (db.productDisplay?.[vegId] != null) delete db.productDisplay[vegId];
+    if (db.productDisplay?.[String(vegId)] != null) delete db.productDisplay[String(vegId)];
   });
 
   res.json({ success: true, message: 'Vegetable deleted.' });

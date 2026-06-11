@@ -5,6 +5,7 @@ import { getDb, getUser, saveUser, updateDb } from '../config/db.js';
 import { verifyFirebaseIdToken } from '../config/firebaseAdmin.js';
 import { isMongoEnabled } from '../config/mongo.js';
 import User from '../models/User.js';
+import { ADMIN_OTP_SESSION_KEY, adminSendOtpResponse } from '../utils/adminOtp.js';
 
 const router = Router();
 const ADMIN_PHONE_PEPPER = process.env.ADMIN_PHONE_PEPPER
@@ -37,26 +38,22 @@ router.post('/send-otp', (req, res) => {
 
   const isAdminPhone = hashesMatch(hashPhone(phone), ADMIN_PHONE_HASH);
   if (isAdminPhone) {
-    const existingSession = getDb().adminOtpSessions?.[ADMIN_PHONE_HASH];
+    const existingSession = getDb().adminOtpSessions?.[ADMIN_OTP_SESSION_KEY];
     if (existingSession && Date.now() - existingSession.createdAt < 30 * 1000) {
       return res.status(429).json({ error: 'Please wait 30 seconds before requesting another OTP.' });
     }
 
     const otp = String(crypto.randomInt(100000, 1000000));
     updateDb((db) => {
-      db.adminOtpSessions = db.adminOtpSessions || {};
-      db.adminOtpSessions[ADMIN_PHONE_HASH] = {
+      db.adminOtpSessions = { [ADMIN_OTP_SESSION_KEY]: {
         otpHash: hashOtp(otp),
         createdAt: Date.now(),
         attempts: 0,
-      };
+      } };
     });
 
     console.log(`Farmfura admin OTP from buyer login: ${otp}`);
-    return res.json({
-      adminLogin: true,
-      message: 'A 6-digit admin OTP was generated. Check the backend console.',
-    });
+    return res.json(adminSendOtpResponse(otp));
   }
 
   const otp = String(Math.floor(100000 + Math.random() * 900000));
@@ -78,6 +75,12 @@ router.post('/firebase-login', async (req, res) => {
     const phone = String(decoded.phone_number || '').replace(/\D/g, '').slice(-10);
     if (!/^\d{10}$/.test(phone)) {
       return res.status(400).json({ error: 'Firebase token does not contain a valid Indian mobile number.' });
+    }
+
+    if (hashesMatch(hashPhone(phone), ADMIN_PHONE_HASH)) {
+      return res.status(403).json({
+        error: 'Admin accounts must verify OTP from the login screen before opening the admin panel.',
+      });
     }
 
     let user = getUser(phone);
@@ -128,23 +131,29 @@ router.post('/verify-otp', (req, res) => {
   const otp = String(req.body.otp || '').replace(/\D/g, '');
   const isAdminPhone = /^\d{10}$/.test(phone) && hashesMatch(hashPhone(phone), ADMIN_PHONE_HASH);
   if (isAdminPhone) {
-    const session = getDb().adminOtpSessions?.[ADMIN_PHONE_HASH];
+    const session = getDb().adminOtpSessions?.[ADMIN_OTP_SESSION_KEY];
     const expired = !session || Date.now() - session.createdAt > ADMIN_OTP_TTL_MS;
     const validOtp = /^\d{6}$/.test(otp)
       && session?.otpHash
       && hashesMatch(hashOtp(otp), session.otpHash);
-    if (expired || !validOtp || session.attempts >= 5) {
+    const tooManyAttempts = (session?.attempts || 0) >= 5;
+    if (expired || !validOtp || tooManyAttempts) {
       updateDb((db) => {
         db.adminOtpSessions = db.adminOtpSessions || {};
-        if (db.adminOtpSessions[ADMIN_PHONE_HASH]) {
-          db.adminOtpSessions[ADMIN_PHONE_HASH].attempts += 1;
+        if (db.adminOtpSessions[ADMIN_OTP_SESSION_KEY]) {
+          db.adminOtpSessions[ADMIN_OTP_SESSION_KEY].attempts = (db.adminOtpSessions[ADMIN_OTP_SESSION_KEY].attempts || 0) + 1;
         }
       });
-      return res.status(400).json({ error: 'Invalid or expired OTP.' });
+      const reason = expired
+        ? 'OTP expired. Tap Continue again to get a new code.'
+        : tooManyAttempts
+          ? 'Too many failed attempts. Request a new OTP.'
+          : 'Incorrect OTP. Use the latest code shown after tapping Continue.';
+      return res.status(400).json({ error: reason });
     }
 
     updateDb((db) => {
-      delete db.adminOtpSessions[ADMIN_PHONE_HASH];
+      delete db.adminOtpSessions[ADMIN_OTP_SESSION_KEY];
     });
     return res.json({
       admin: true,

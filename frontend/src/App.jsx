@@ -44,6 +44,10 @@ export default function App() {
   const [quantities, setQuantities] = useState({});
   const [editingOrder, setEditingOrder] = useState(null);
   const [orderProductId, setOrderProductId] = useState('');
+  const [isAdminLogin, setIsAdminLogin] = useState(
+    () => sessionStorage.getItem('farmfura_admin_login') === '1'
+  );
+  const [adminOtpHint, setAdminOtpHint] = useState('');
 
   const showToastMsg = useCallback((msg, isError = false, action = null) => {
     setToast({ msg, visible: true, error: isError, action });
@@ -172,12 +176,26 @@ export default function App() {
       return;
     }
     try {
-      const data = isFirebaseAuthReady()
-        ? await sendFirebaseOtp(cred)
-        : await api.sendOtp(cred);
+      const data = await api.sendOtp(cred);
+      const adminFlow = Boolean(data.adminLogin);
+      setIsAdminLogin(adminFlow);
+      if (adminFlow) {
+        sessionStorage.setItem('farmfura_admin_login', '1');
+        setAdminOtpHint(data.otp ? `Admin OTP: ${data.otp}` : (data.message || 'Check the backend console for your admin OTP.'));
+      } else {
+        sessionStorage.removeItem('farmfura_admin_login');
+        setAdminOtpHint('');
+        if (isFirebaseAuthReady()) {
+          await sendFirebaseOtp(cred);
+        }
+      }
       setPage(PAGES.OTP);
       setOtp('');
-      showToastMsg(data.message || t(lang, 'otp_sent_toast', { credential: cred }));
+      showToastMsg(
+        data.message || (adminFlow
+          ? 'Admin OTP generated. Enter the code shown below.'
+          : t(lang, 'otp_sent_toast', { credential: cred }))
+      );
     } catch (e) {
       showToastMsg(e.message, true);
     }
@@ -185,10 +203,12 @@ export default function App() {
 
   async function handleVerifyOtp() {
     try {
-      const data = isFirebaseAuthReady()
-        ? await api.firebaseLogin(await verifyFirebaseOtp(otp.trim()))
-        : await api.verifyOtp(phone.trim(), otp.trim());
+      const adminFlow = isAdminLogin || sessionStorage.getItem('farmfura_admin_login') === '1';
+      const data = adminFlow || !isFirebaseAuthReady()
+        ? await api.verifyOtp(phone.trim(), otp.trim())
+        : await api.firebaseLogin(await verifyFirebaseOtp(otp.trim()));
       if (data.admin) {
+        sessionStorage.removeItem('farmfura_admin_login');
         sessionStorage.setItem('farmfura_admin_token', data.token);
         window.location.assign(data.redirectTo || '/admin');
         return;
@@ -200,13 +220,16 @@ export default function App() {
       setPage(PAGES.SHOP);
       showToastMsg('Welcome to Farmfura!');
     } catch (e) {
-      showToastMsg(t(lang, 'invalid_otp_toast'), true);
+      showToastMsg(e.message || t(lang, 'invalid_otp_toast'), true);
     }
   }
 
   function logout() {
     clearSession();
+    sessionStorage.removeItem('farmfura_admin_login');
     setLoggedIn(false);
+    setIsAdminLogin(false);
+    setAdminOtpHint('');
     setCart([]);
     setPage(PAGES.LOGIN);
     setPhone('');
@@ -524,7 +547,16 @@ export default function App() {
             {page === PAGES.OTP && (
               <div className="bg-white p-8 rounded-2xl shadow-lg text-center space-y-4">
                 <h2 className="text-2xl font-bold">{t(lang, 'login_otp_title')}</h2>
-                <p className="text-gray-600">{t(lang, 'login_otp_subtitle')}</p>
+                <p className="text-gray-600">
+                  {isAdminLogin
+                    ? 'Enter the admin OTP shown below. It changes every time you tap Continue.'
+                    : t(lang, 'login_otp_subtitle')}
+                </p>
+                {isAdminLogin && adminOtpHint && (
+                  <p className="text-sm font-semibold text-green-700 bg-green-50 border border-green-200 rounded-md p-3">
+                    {adminOtpHint}
+                  </p>
+                )}
                 <input
                   type="text"
                   value={otp}
@@ -592,9 +624,12 @@ export default function App() {
                       <img
                         src={product.image}
                         alt={product.name}
-                        className="w-full h-32 object-cover"
+                        className="w-full h-32 object-cover bg-green-50"
                         onError={(e) => {
-                          e.currentTarget.style.display = 'none';
+                          const label = String(product.name || 'Veg').replace(/[<>&"']/g, '').slice(0, 22);
+                          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#e8f5e9"/><circle cx="200" cy="108" r="42" fill="#bbf7d0"/><text x="200" y="210" fill="#166534" font-family="Arial,sans-serif" font-size="20" font-weight="700" text-anchor="middle">${label}</text></svg>`;
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
                         }}
                       />
                       <div className="p-4">

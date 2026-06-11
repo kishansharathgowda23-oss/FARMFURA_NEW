@@ -15,7 +15,11 @@ router.post('/', (req, res) => {
   if (!name?.trim() || !address?.trim() || !city?.trim() || !pin?.trim()) {
     return res.status(400).json({ error: 'All address fields are required.' });
   }
-  const user = getUser(req.user.phone);
+  let user = getUser(req.user.phone);
+  if (!user) {
+    saveUser(req.user.phone, { name: 'Valued Customer', addresses: [] });
+    user = getUser(req.user.phone);
+  }
   const newAddress = {
     id: Date.now(),
     name: name.trim(),

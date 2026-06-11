@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { categories, products } from '../../constants/products.js';
+import { categories, products, resolveProductImage } from '../../constants/products.js';
 import { getDb } from '../../config/db.js';
+import { getProductPrice, isProductDisplayed } from '../../utils/productDisplay.js';
 
 const router = Router();
 
@@ -18,15 +19,15 @@ router.get('/', (req, res) => {
   const category = req.query.category || 'all';
   const search = (req.query.search || '').toLowerCase().trim();
   const db = getDb();
-  const overrides = db.productOverrides || {};
   const allProducts = getAllProducts(db);
 
   let list = allProducts
     .map((product) => ({
       ...product,
-      price: overrides[product.id],
+      image: resolveProductImage(product),
+      price: getProductPrice(db, product.id),
     }))
-    .filter((product) => product.price != null);
+    .filter((product) => product.price != null && isProductDisplayed(db, product.id));
   if (category !== 'all') {
     list = list.filter((p) => p.category === category);
   }
@@ -49,14 +50,13 @@ router.get('/:id', (req, res) => {
   
   if (!product) return res.status(404).json({ error: 'Product not found' });
   
-  const overrides = db.productOverrides || {};
-  const price = overrides[productId];
-  
-  if (price == null) {
+  const price = getProductPrice(db, productId);
+
+  if (price == null || !isProductDisplayed(db, productId)) {
     return res.status(404).json({ error: 'Product price not set by admin' });
   }
-  
-  res.json({ ...product, price });
+
+  res.json({ ...product, image: resolveProductImage(product), price });
 });
 
 export default router;

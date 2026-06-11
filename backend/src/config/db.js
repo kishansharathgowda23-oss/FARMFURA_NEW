@@ -12,6 +12,7 @@ const defaultDb = {
   orders: [],
   pendingOrders: [],
   productOverrides: {},
+  productDisplay: {},
   customVegetables: [],
   settings: {
     deliveryCharge: 15,
@@ -21,7 +22,18 @@ const defaultDb = {
 function readDb() {
   try {
     if (fs.existsSync(DATA_FILE)) {
-      return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+      const stored = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+      return {
+        ...structuredClone(defaultDb),
+        ...stored,
+        settings: {
+          ...defaultDb.settings,
+          ...(stored.settings || {}),
+        },
+        productOverrides: stored.productOverrides || {},
+        productDisplay: stored.productDisplay || {},
+        customVegetables: stored.customVegetables || [],
+      };
     }
   } catch {
     /* use default */
