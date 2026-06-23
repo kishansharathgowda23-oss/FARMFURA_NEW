@@ -1,0 +1,685 @@
+{"name": "read_skill", "arguments": {"skillName": "general-code-review"}}{"name": "run_terminal_command", "arguments": {"command": "cd admin-frontend && npm run dev", "waitForCompletion": true}}import React, { useState } from 'react';
+
+import axios from 'axios';
+
+const ManageVegetables = () => {
+
+  const [vegetables, setVegetables] = useState([]);
+
+  const [selectedVegetable, setSelectedVegetable] = useState(null);
+
+  const [price, setPrice] = useState('');
+
+  const [notification, setNotification] = useState('');
+
+  useEffect(() => {
+
+    fetchVegetables();
+
+  }, []);
+
+  const fetchVegetables = async () => {
+
+    try {
+
+      const response = await axios.get('/api/vegetables');
+
+      setVegetables(response.data);
+
+    } catch (error) {
+
+      console.error('Error fetching vegetables:', error);
+
+    }
+
+  };
+
+  const handlePriceChange = (event) => {
+
+    setPrice(event.target.value);
+
+  };
+
+  const handleSavePrice = async () => {
+
+    if (!selectedVegetable || !price) return;
+
+    try {
+
+      await axios.put(`/api/vegetables/${selectedVegetable._id}`, { price });
+
+      setNotification(`${selectedVegetable.name} price updated successfully!`);
+
+      fetchVegetables();
+
+    } catch (error) {
+
+      console.error('Error saving price:', error);
+
+      setNotification('Failed to update price. Please try again.');
+
+    }
+
+  };
+
+  const handleDisplayClick = () => {
+
+    if (!selectedVegetable) return;
+
+    // Logic to display the vegetable details
+
+    alert(`Showing details for ${selectedVegetable.name}`);
+
+  };
+
+  return (
+
+    <div>
+
+      <h1>Manage Vegetables</h1>
+
+      <ul>
+
+        {vegetables.map((vegetable) => (
+
+          <li key={vegetable._id}>
+
+            {vegetable.name}
+
+            <button onClick={() => setSelectedVegetable(vegetable)}>Select</button>
+
+          </li>
+
+        ))}
+
+      </ul>
+
+      {selectedVegetable && (
+
+        <div>
+
+          <h2>{selectedVegetable.name}</h2>
+
+          <input
+
+            type="number"
+
+            value={price}
+
+            onChange={handlePriceChange}
+
+            placeholder="Enter new price"
+
+          />
+
+          <button onClick={handleSavePrice}>Save Price</button>
+
+          {notification && (
+
+            <div style={{ color: 'green' }}>{notification}</div>
+
+          )}
+
+          <button onClick={handleDisplayClick}>Display</button>
+
+        </div>
+
+      )}
+
+    </div>
+
+  );
+
+};
+
+export default ManageVegetables;const express = require('express');
+
+const router = express.Router();
+
+const Vegetable = require('../models/Vegetable');
+
+router.get('/', async (req, res) => {
+
+  try {
+
+    const vegetables = await Vegetable.find();
+
+    res.json(vegetables);
+
+  } catch (error) {
+
+    res.status(500).json({ message: error.message });
+
+  }
+
+});
+
+router.put('/:id', async (req, res) => {
+
+  try {
+
+    const updatedVegetable = await Vegetable.findByIdAndUpdate(req.params.id, req.body, { new: true });
+
+    res.json(updatedVegetable);
+
+  } catch (error) {
+
+    res.status(400).json({ message: error.message });
+
+  }
+
+});
+
+module.exports = router;const mongoose = require('mongoose');
+
+const vegetableSchema = new mongoose.Schema({
+
+  name: {
+
+    type: String,
+
+    required: true
+
+  },
+
+  price: {
+
+    type: Number,
+
+    default: 0
+
+  }
+
+});
+
+module.exports = mongoose.model('Vegetable', vegetableSchema);{"name": "run_terminal_command", "arguments": {"command": "cd src/server && npm install && npm start", "waitForCompletion": true}}import React, { useState, useEffect } from 'react';
+
+import axios from 'axios';
+
+const ManageVegetables = () => {
+
+  const [vegetables, setVegetables] = useState([]);
+
+  const [selectedVegetable, setSelectedVegetable] = useState(null);
+
+  const [price, setPrice] = useState('');
+
+  const [notification, setNotification] = useState('');
+
+  useEffect(() => {
+
+    fetchVegetables();
+
+  }, []);
+
+  const fetchVegetables = async () => {
+
+    try {
+
+      const response = await axios.get('/api/vegetables');
+
+      setVegetables(response.data);
+
+    } catch (error) {
+
+      console.error('Error fetching vegetables:', error);
+
+    }
+
+  };
+
+  const handlePriceChange = (event) => {
+
+    setPrice(event.target.value);
+
+  };
+
+  const handleSavePrice = async () => {
+
+    if (!selectedVegetable || !price) return;
+
+    try {
+
+      await axios.put(`/api/vegetables/${selectedVegetable._id}`, { price });
+
+      setNotification(`${selectedVegetable.name} price updated successfully!`);
+
+      fetchVegetables();
+
+      setTimeout(() => setNotification(''), 3000); // Clear notification after 3 seconds
+
+    } catch (error) {
+
+      console.error('Error saving price:', error);
+
+      setNotification('Failed to update price. Please try again.');
+
+      setTimeout(() => setNotification(''), 3000); // Clear notification after 3 seconds
+
+    }
+
+  };
+
+  const handleDisplayClick = () => {
+
+    if (!selectedVegetable) return;
+
+    alert(`Showing details for ${selectedVegetable.name}`);
+
+  };
+
+  return (
+
+    <div>
+
+      <h1>Manage Vegetables</h1>
+
+      <ul>
+
+        {vegetables.map((vegetable) => (
+
+          <li key={vegetable._id}>
+
+            {vegetable.name}
+
+            <button onClick={() => setSelectedVegetable(vegetable)}>Select</button>
+
+          </li>
+
+        ))}
+
+      </ul>
+
+      {selectedVegetable && (
+
+        <div>
+
+          <h2>{selectedVegetable.name}</h2>
+
+          <input
+
+            type="number"
+
+            value={price}
+
+            onChange={handlePriceChange}
+
+            placeholder="Enter new price"
+
+          />
+
+          <button onClick={handleSavePrice}>Save Price</button>
+
+          {notification && (
+
+            <div style={{ color: 'green' }}>{notification}</div>
+
+          )}
+
+          <button onClick={handleDisplayClick}>Display</button>
+
+        </div>
+
+      )}
+
+    </div>
+
+  );
+
+};
+
+export default ManageVegetables;const express = require('express');
+
+const router = express.Router();
+
+const Vegetable = require('../models/Vegetable');
+
+router.get('/', async (req, res) => {
+
+  try {
+
+    const vegetables = await Vegetable.find();
+
+    res.json(vegetables);
+
+  } catch (error) {
+
+    res.status(500).json({ message: error.message });
+
+  }
+
+});
+
+router.put('/:id', async (req, res) => {
+
+  try {
+
+    const updatedVegetable = await Vegetable.findByIdAndUpdate(req.params.id, req.body, { new: true });
+
+    if (!updatedVegetable) {
+
+      return res.status(404).json({ message: 'Vegetable not found' });
+
+    }
+
+    res.json(updatedVegetable);
+
+  } catch (error) {
+
+    res.status(400).json({ message: error.message });
+
+  }
+
+});
+
+module.exports = router;const mongoose = require('mongoose');
+
+const vegetableSchema = new mongoose.Schema({
+
+  name: {
+
+    type: String,
+
+    required: true
+
+  },
+
+  price: {
+
+    type: Number,
+
+    default: 0,
+
+    validate: {
+
+      validator: function(value) {
+
+        return value >= 0;
+
+      },
+
+      message: 'Price must be a non-negative number'
+
+    }
+
+  }
+
+});
+
+module.exports = mongoose.model('Vegetable', vegetableSchema);.consider all this code and give me exact file location to put this also analyize my files structure and give code according to thatimport React from 'react';
+
+const HorizontalSidebar = ({ selectedDashboard, onSelectDashboard }) => {
+  const dashboards = [
+    { name: 'Financial Dashboard', path: '/financial-dashboard' },
+    { name: 'Sales Dashboard', path: '/sales-dashboard' },
+    { name: 'Marketing Dashboard', path: '/marketing-dashboard' },
+    { name: 'Operations Dashboard', path: '/operations-dashboard' },
+    { name: 'Executive Dashboard', path: '/executive-dashboard' },
+    { name: 'Support Dashboard', path: '/support-dashboard' }
+  ];
+
+  return (
+    <div className="sidebar">
+      <ul>
+        {dashboards.map((dashboard) => (
+          <li key={dashboard.path} onClick={() => onSelectDashboard(dashboard.path)}>
+            {dashboard.name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
+export default HorizontalSidebar;import React, { useState } from 'react';
+import axios from 'axios';
+import HorizontalSidebar from './HorizontalSidebar';
+
+const ManageVegetables = () => {
+  const [vegetables, setVegetables] = useState([]);
+  const [selectedVegetable, setSelectedVegetable] = useState(null);
+  const [price, setPrice] = useState('');
+  const [notification, setNotification] = useState('');
+  const [selectedDashboard, setSelectedDashboard] = useState('/financial-dashboard');
+
+  useEffect(() => {
+    fetchVegetables();
+  }, []);
+
+  const fetchVegetables = async () => {
+    try {
+      const response = await axios.get('/api/vegetables');
+      setVegetables(response.data);
+    } catch (error) {
+      console.error('Error fetching vegetables:', error);
+    }
+  };
+
+  const handlePriceChange = (event) => {
+    setPrice(event.target.value);
+  };
+
+  const handleSavePrice = async () => {
+    if (!selectedVegetable || !price) return;
+    try {
+      await axios.put(`/api/vegetables/${selectedVegetable._id}`, { price });
+      setNotification(`${selectedVegetable.name} price updated successfully!`);
+      fetchVegetables();
+      setTimeout(() => setNotification(''), 3000); // Clear notification after 3 seconds
+    } catch (error) {
+      console.error('Error saving price:', error);
+      setNotification('Failed to update price. Please try again.');
+      setTimeout(() => setNotification(''), 3000); // Clear notification after 3 seconds
+    }
+  };
+
+  const handleDisplayClick = () => {
+    if (!selectedVegetable) return;
+    alert(`Showing details for ${selectedVegetable.name}`);
+  };
+
+  return (
+    <div className="dashboard-container">
+      <HorizontalSidebar
+        selectedDashboard={selectedDashboard}
+        onSelectDashboard={setSelectedDashboard}
+      />
+      <div className="content-area">
+        {selectedDashboard === '/financial-dashboard' && <FinancialDashboard />}
+        {selectedDashboard === '/sales-dashboard' && <SalesDashboard />}
+        {selectedDashboard === '/marketing-dashboard' && <MarketingDashboard />}
+        {selectedDashboard === '/operations-dashboard' && <OperationsDashboard />}
+        {selectedDashboard === '/executive-dashboard' && <ExecutiveDashboard />}
+        {selectedDashboard === '/support-dashboard' && <SupportDashboard />}
+      </div>
+    </div>
+  );
+};
+
+const FinancialDashboard = () => <h2>Financial Dashboard</h2>;
+const SalesDashboard = () => <h2>Sales Dashboard</h2>;
+const MarketingDashboard = () => <h2>Marketing Dashboard</h2>;
+const OperationsDashboard = () => <h2>Operations Dashboard</h2>;
+const ExecutiveDashboard = () => <h2>Executive Dashboard</h2>;
+const SupportDashboard = () => <h2>Support Dashboard</h2>;
+
+export default ManageVegetables;const express = require('express');
+const router = express.Router();
+const Vegetable = require('../models/Vegetable');
+
+router.get('/', async (req, res) => {
+  try {
+    const vegetables = await Vegetable.find();
+    res.json(vegetables);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  try {
+    const updatedVegetable = await Vegetable.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    if (!updatedVegetable) {
+      return res.status(404).json({ message: 'Vegetable not found' });
+    }
+    res.json(updatedVegetable);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get('/export/financial', async (req, res) => {
+  try {
+    const vegetables = await Vegetable.find();
+    // Logic to export data in Excel format
+    res.setHeader('Content-Type', 'application/vnd.ms-excel');
+    res.setHeader('Content-Disposition', 'attachment; filename=financial-dashboard.xlsx');
+    // Add your logic to generate and send the Excel file
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.get('/export/sales', async (req, res) => {
+  try {
+    const vegetables = await Vegetable.find();
+    // Logic to export data in Excel format
+    res.setHeader('Content-Type', 'application/vnd.ms-excel');
+    res.setHeader('Content-Disposition', 'attachment; filename=sales-dashboard.xlsx');
+    // Add your logic to generate and send the Excel file
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// Repeat for other dashboards
+
+module.exports = router;const mongoose = require('mongoose');
+
+const vegetableSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true
+  },
+  price: {
+    type: Number,
+    default: 0,
+    validate: {
+      validator: function(value) {
+        return value >= 0;
+      },
+      message: 'Price must be a non-negative number'
+    }
+  }
+});
+
+module.exports = mongoose.model('Vegetable', vegetableSchema);import React from 'react';
+import axios from 'axios';
+
+
+const FinancialDashboard = () => {
+  const handleExportClick = async () => {
+    try {
+      const response = await axios.get('/api/export/financial', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'financial-dashboard.xlsx');
+      document.body.appendChild(link);
+      link.click();
+    } catch (error) {
+      console.error('Error exporting data:', error);
+    }
+  };
+
+  return (
+    <div>
+      <h2>Financial Dashboard</h2>
+      <button onClick={handleExportClick}>Export to Excel</button>
+    </div>
+  );
+};
+
+export default FinancialDashboard;const mongoose = require('mongoose');
+
+const inventorySchema = new mongoose.Schema({
+  product_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Product',
+    required: true
+  },
+  stock: {
+    type: Number,
+    required: true,
+    default: 0
+  },
+  last_updated: {
+    type: Date,
+    default: Date.now
+  }
+});
+
+const Inventory = mongoose.model('Inventory', inventorySchema);
+
+module.exports = Inventory;const mongoose = require('mongoose');
+
+const orderSchema = new mongoose.Schema({
+  user_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  product_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Product',
+    required: true
+  },
+  quantity: {
+    type: Number,
+    required: true
+  },
+  status: {
+    type: String,
+    enum: ['pending', 'shipped', 'delivered'],
+    default: 'pending'
+  }
+});
+
+const Order = mongoose.model('Order', orderSchema);
+
+module.exports = Order;const mongoose = require('mongoose');
+
+const roleSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true,
+    unique: true
+  }
+});
+
+const userSchema = new mongoose.Schema({
+  username: {
+    type: String,
+    required: true,
+    unique: true
+  },
+  password: {
+    type: String,
+    required: true
+  },
+  email: {
+    type: String,
+    required: true,
+    unique: true
+  },
+  role_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Role',
+    required: true
+  }
+});
+
+const Role = mongoose.model('Role', roleSchema);
+const User = mongoose.model('User', userSchema);
+
+module.exports = { User, Role };

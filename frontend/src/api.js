@@ -1,4 +1,3 @@
-const API_BASE = '/api';
 
 function getToken() {
   return localStorage.getItem('farmfura_token');
